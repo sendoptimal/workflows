@@ -1,8 +1,8 @@
 {
-  "name": "ncb-w",
+  "name": "wishflow",
   "version": "0.0.0",
   "private": true,
-  "description": "NCB — multi-tenant no-code workflow builder",
+  "description": "Wishflow — multi-tenant no-code workflow builder",
   "packageManager": "pnpm@10.18.2",
   "engines": {
     "node": ">=22.13"

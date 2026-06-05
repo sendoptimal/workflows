@@ -1,6 +1,6 @@
-# NCB — Workflow Builder
+# Wishflow — Workflow Builder
 
-**NCB** is a self-hosted, multi-tenant no-code workflow builder. Every customer is an organisation in the same system; the first reference customer is Wishup (per the [PRD](./PRD_Wishup_Workflow_Builder.pdf)), but no part of the codebase special-cases any tenant.
+**Wishflow** is a self-hosted, multi-tenant no-code workflow builder. Every customer is an organisation in the same system; the first reference customer is Wishup (per the [PRD](./PRD_Wishup_Workflow_Builder.pdf)), but no part of the codebase special-cases any tenant.
 
 ## Status
 
@@ -80,7 +80,7 @@ Units. **Never** "pieces" or "nodes" in code or docs. (The PRD uses "nodes"; the
 ## Repo layout (target — Phase 0 scaffolds this)
 
 ```
-ncb-w/
+wishflow/
 ├── apps/
 │   ├── web/                Next.js builder UI + survey pages
 │   ├── api/                Fastify REST API (internal to web)
