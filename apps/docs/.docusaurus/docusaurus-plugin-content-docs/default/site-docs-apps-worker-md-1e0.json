@@ -1,0 +1,27 @@
+{
+  "id": "apps/worker",
+  "title": "apps/worker",
+  "description": "Long-running Node process. Discovers unit packs into a registry, consumes BullMQ jobs from two queues, and writes back via the engine's EventStore.",
+  "source": "@site/docs/apps/worker.md",
+  "sourceDirName": "apps",
+  "slug": "/apps/worker",
+  "permalink": "/apps/worker",
+  "draft": false,
+  "unlisted": false,
+  "tags": [],
+  "version": "current",
+  "sidebarPosition": 3,
+  "frontMatter": {
+    "sidebar_position": 3,
+    "title": "apps/worker"
+  },
+  "sidebar": "mainSidebar",
+  "previous": {
+    "title": "apps/api",
+    "permalink": "/apps/api"
+  },
+  "next": {
+    "title": "@ncb/sdk",
+    "permalink": "/packages/sdk"
+  }
+}

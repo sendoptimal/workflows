@@ -1,0 +1,36 @@
+// Immutable JSON graph snapshot of a flow. Every publish creates a new row.
+// `schemaVersion` lets the engine run a registered migrator chain
+// (`migrate_vN_to_vN+1`) on load so old flows keep working forever.
+
+model FlowVersion {
+  id            String    @id @default(uuid()) @db.Uuid
+  orgId         String    @db.Uuid
+  projectId     String    @db.Uuid
+  flowId        String    @db.Uuid
+  version       Int
+  schemaVersion Int       @default(1)
+  status        String    @default("draft") // 'draft' | 'published'
+  graph         Json // canonical DAG: nodes[], edges[], pinned unit pack@version per node
+  publishedAt   DateTime?
+  publishedBy   String?   @db.Uuid
+  createdAt     DateTime  @default(now())
+
+  @@unique([flowId, version])
+  @@index([orgId, projectId, flowId])
+}
+
+// Which flow version is currently live in which (project, environment) pair.
+// `env` is denormalised from environments.name for fast lookup at trigger time.
+model FlowDeployment {
+  id            String   @id @default(uuid()) @db.Uuid
+  orgId         String   @db.Uuid
+  projectId     String   @db.Uuid
+  flowId        String   @db.Uuid
+  flowVersionId String   @db.Uuid
+  env           String // 'test' | 'live'
+  deployedAt    DateTime @default(now())
+  deployedBy    String?  @db.Uuid
+
+  @@unique([flowId, env])
+  @@index([orgId, projectId])
+}

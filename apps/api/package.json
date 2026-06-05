@@ -1,0 +1,46 @@
+{
+  "name": "@ncb/api",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Fastify REST API — internal to apps/web",
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "dotenv -e ../../.env -- tsx watch src/main.ts",
+    "start": "dotenv -e ../../.env -- node dist/main.js",
+    "lint": "eslint src",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run --passWithNoTests",
+    "clean": "rm -rf dist .turbo *.tsbuildinfo"
+  },
+  "dependencies": {
+    "@fastify/cookie": "^11.0.2",
+    "@fastify/cors": "^11.2.0",
+    "@fastify/helmet": "^13.0.2",
+    "@fastify/rate-limit": "^10.3.0",
+    "@fastify/sensible": "^6.0.4",
+    "@fastify/swagger": "^9.7.0",
+    "@fastify/swagger-ui": "^5.2.6",
+    "@ncb/auth": "workspace:*",
+    "@ncb/db": "workspace:*",
+    "@ncb/engine": "workspace:*",
+    "@ncb/crypto": "workspace:*",
+    "@ncb/sdk": "workspace:*",
+    "@ncb/shared": "workspace:*",
+    "better-auth": "^1.6.13",
+    "fastify": "^5.8.5",
+    "fastify-plugin": "^5.0.1",
+    "fastify-type-provider-zod": "^6.1.0",
+    "pino": "^10.3.1",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@ncb/config": "workspace:*",
+    "@types/node": "^22.19.19",
+    "eslint": "^10.4.1",
+    "pino-pretty": "^13.1.3",
+    "tsx": "^4.22.4",
+    "typescript": "^6.0.3",
+    "vitest": "^4.1.8"
+  }
+}

@@ -1,0 +1,13 @@
+// Environments per project (default: 'test' and 'live').
+
+model Environment {
+  id        String   @id @default(uuid()) @db.Uuid
+  orgId     String   @db.Uuid
+  projectId String   @db.Uuid
+  name      String // 'test' | 'live'
+  createdAt DateTime @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, name])
+}

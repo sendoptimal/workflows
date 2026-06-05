@@ -1,0 +1,22 @@
+// Audit log — every state-changing handler writes one row in the SAME
+// transaction as the change (enforced by contracts/audit.spec.ts).
+
+model AuditEvent {
+  id           String   @id @default(uuid()) @db.Uuid
+  orgId        String   @db.Uuid
+  projectId    String?  @db.Uuid
+  actorUserId  String?  @db.Uuid
+  actorType    String   @default("user") // 'user' | 'system' | 'trigger'
+  action       String // e.g. 'flow.publish', 'connection.create', 'org.member.invite'
+  resourceType String // 'flow' | 'connection' | 'project' | ...
+  resourceId   String?
+  before       Json?
+  after        Json?
+  ip           String?
+  userAgent    String?
+  createdAt    DateTime @default(now())
+
+  @@index([orgId, createdAt])
+  @@index([orgId, resourceType, resourceId])
+  @@index([actorUserId, createdAt])
+}

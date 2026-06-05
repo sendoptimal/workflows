@@ -1,0 +1,21 @@
+// Flows — the top-level builder document. Phase 1 will add flow_versions,
+// flow_deployments, connections, triggers, runs, run_steps, run_events,
+// run_waits, run_logs, audit_events, surveys, survey_responses,
+// webhook_subscriptions, webhook_deliveries, usage_events, trigger_samples,
+// trigger_dedupe, oauth_clients (each in its own .prisma file under models/).
+
+model Flow {
+  id          String   @id @default(uuid()) @db.Uuid
+  orgId       String   @db.Uuid
+  projectId   String   @db.Uuid
+  name        String
+  status      String   @default("draft") // 'draft' | 'active' | 'paused' | 'error'
+  ownerUserId String?  @db.Uuid
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  testSamples FlowTestSample[]
+
+  @@index([orgId, projectId])
+}

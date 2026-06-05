@@ -1,0 +1,25 @@
+// Cached "last test output" for a node within a flow, scoped per user. Drives
+// the Zapier-style data picker — once the user successfully tests step N,
+// step N+1 can reference {{ steps.<N>.output.* }} with concrete values.
+//
+// Composite PK (flowId, userId, nodeId) — keyed by flowId (not flowVersionId)
+// because users edit drafts before publishing a new version. Samples may
+// become stale when the graph changes; the UI surfaces "re-test" affordances.
+//
+// Output is bounded to the runtime size the engine accepts (jsonb). RLS is
+// applied by the org tenant policy (see 20260603040000_rls_partitioning).
+model FlowTestSample {
+  flowId    String   @db.Uuid
+  userId    String   @db.Uuid
+  nodeId    String
+  orgId     String   @db.Uuid
+  output    Json
+  capturedAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  flow Flow @relation(fields: [flowId], references: [id], onDelete: Cascade)
+
+  @@id([flowId, userId, nodeId])
+  @@index([orgId, flowId])
+  @@index([userId, updatedAt])
+}

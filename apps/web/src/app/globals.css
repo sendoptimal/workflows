@@ -1,0 +1,195 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * Design tokens (shadcn/ui, Tailwind v4 CSS-variable theme).
+ * Base color: slate. Primary accent: indigo → violet. Light is the default.
+ */
+:root {
+  --radius: 0.7rem;
+
+  --background: oklch(0.985 0.003 247.86);
+  --foreground: oklch(0.21 0.04 265.75);
+
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.21 0.04 265.75);
+
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.21 0.04 265.75);
+
+  --primary: oklch(0.546 0.245 262.88);
+  --primary-foreground: oklch(0.985 0 0);
+
+  --secondary: oklch(0.968 0.007 247.9);
+  --secondary-foreground: oklch(0.279 0.041 260.03);
+
+  --muted: oklch(0.968 0.007 247.9);
+  --muted-foreground: oklch(0.554 0.041 257.42);
+
+  --accent: oklch(0.97 0.014 254.6);
+  --accent-foreground: oklch(0.488 0.243 264.4);
+
+  --destructive: oklch(0.577 0.245 27.33);
+  --destructive-foreground: oklch(0.985 0 0);
+
+  --success: oklch(0.596 0.145 163.22);
+  --warning: oklch(0.681 0.162 75.83);
+
+  --border: oklch(0.929 0.013 255.5);
+  --input: oklch(0.929 0.013 255.5);
+  --ring: oklch(0.623 0.214 259.8);
+
+  --chart-1: oklch(0.546 0.245 262.88);
+  --chart-2: oklch(0.596 0.145 163.22);
+  --chart-3: oklch(0.681 0.162 75.83);
+  --chart-4: oklch(0.627 0.241 354.31);
+  --chart-5: oklch(0.577 0.245 27.33);
+
+  --sidebar: oklch(0.985 0.003 247.86);
+  --sidebar-foreground: oklch(0.21 0.04 265.75);
+  --sidebar-primary: oklch(0.546 0.245 262.88);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.968 0.007 247.9);
+  --sidebar-accent-foreground: oklch(0.279 0.041 260.03);
+  --sidebar-border: oklch(0.929 0.013 255.5);
+  --sidebar-ring: oklch(0.623 0.214 259.8);
+}
+
+.dark {
+  --background: oklch(0.193 0.04 265.75);
+  --foreground: oklch(0.984 0.003 247.86);
+
+  --card: oklch(0.243 0.041 264.7);
+  --card-foreground: oklch(0.984 0.003 247.86);
+
+  --popover: oklch(0.243 0.041 264.7);
+  --popover-foreground: oklch(0.984 0.003 247.86);
+
+  --primary: oklch(0.707 0.165 254.6);
+  --primary-foreground: oklch(0.193 0.04 265.75);
+
+  --secondary: oklch(0.31 0.035 263);
+  --secondary-foreground: oklch(0.984 0.003 247.86);
+
+  --muted: oklch(0.31 0.035 263);
+  --muted-foreground: oklch(0.711 0.035 256.79);
+
+  --accent: oklch(0.34 0.06 264);
+  --accent-foreground: oklch(0.9 0.05 254);
+
+  --destructive: oklch(0.704 0.191 22.22);
+  --destructive-foreground: oklch(0.984 0.003 247.86);
+
+  --success: oklch(0.696 0.145 162.48);
+  --warning: oklch(0.769 0.162 70.08);
+
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 15%);
+  --ring: oklch(0.707 0.165 254.6);
+
+  --sidebar: oklch(0.243 0.041 264.7);
+  --sidebar-foreground: oklch(0.984 0.003 247.86);
+  --sidebar-primary: oklch(0.707 0.165 254.6);
+  --sidebar-primary-foreground: oklch(0.193 0.04 265.75);
+  --sidebar-accent: oklch(0.31 0.035 263);
+  --sidebar-accent-foreground: oklch(0.984 0.003 247.86);
+  --sidebar-border: oklch(1 0 0 / 10%);
+  --sidebar-ring: oklch(0.707 0.165 254.6);
+}
+
+@theme inline {
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --radius-2xl: calc(var(--radius) + 8px);
+
+  --shadow-soft: 0 1px 2px 0 rgb(15 23 42 / 0.04), 0 1px 3px 0 rgb(15 23 42 / 0.06);
+  --shadow-card: 0 1px 2px 0 rgb(15 23 42 / 0.04), 0 8px 24px -6px rgb(15 23 42 / 0.08);
+  --shadow-float: 0 12px 36px -8px rgb(15 23 42 / 0.18), 0 4px 12px -4px rgb(15 23 42 / 0.08);
+  --shadow-brand: 0 8px 24px -8px rgb(37 99 235 / 0.55);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    font-feature-settings: "cv11";
+  }
+  ::selection {
+    background: color-mix(in oklch, var(--primary) 18%, transparent);
+  }
+}
+
+/* Brand gradient — logo mark, hero accents, primary highlights. */
+@utility bg-brand-gradient {
+  background-image: linear-gradient(135deg, oklch(0.623 0.214 259.8) 0%, oklch(0.546 0.245 262.88) 50%, oklch(0.488 0.243 264.4) 100%);
+}
+
+/* Faint dotted grid for hero / empty-state backgrounds. */
+@utility bg-dot-grid {
+  background-image: radial-gradient(color-mix(in oklch, var(--primary) 14%, transparent) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+*::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+*::-webkit-scrollbar-thumb {
+  background-color: color-mix(in oklch, var(--muted-foreground) 35%, transparent);
+  border-radius: 9999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in oklch, var(--muted-foreground) 55%, transparent);
+}

@@ -1,0 +1,23 @@
+{
+  "id": "reference/glossary",
+  "title": "Glossary",
+  "description": "| Term | Meaning |",
+  "source": "@site/docs/reference/glossary.md",
+  "sourceDirName": "reference",
+  "slug": "/reference/glossary",
+  "permalink": "/reference/glossary",
+  "draft": false,
+  "unlisted": false,
+  "tags": [],
+  "version": "current",
+  "sidebarPosition": 1,
+  "frontMatter": {
+    "sidebar_position": 1,
+    "title": "Glossary"
+  },
+  "sidebar": "mainSidebar",
+  "previous": {
+    "title": "Conventions",
+    "permalink": "/development/conventions"
+  }
+}

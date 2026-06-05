@@ -1,0 +1,52 @@
+{
+  "name": "@ncb/auth",
+  "version": "0.0.0",
+  "description": "Better Auth shared instance (org + passkeys + 2FA + OAuth)",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./server": {
+      "types": "./dist/server.d.ts",
+      "import": "./dist/server.js"
+    },
+    "./client": {
+      "types": "./dist/client.d.ts",
+      "import": "./dist/client.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json && mkdir -p dist/templates && cp src/templates/*.ejs dist/templates/",
+    "dev": "tsc -p tsconfig.json --watch",
+    "lint": "eslint src",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run --passWithNoTests",
+    "clean": "rm -rf dist .turbo *.tsbuildinfo"
+  },
+  "dependencies": {
+    "@aws-sdk/client-sesv2": "^3.1060.0",
+    "@better-auth/passkey": "^1.6.13",
+    "@better-auth/prisma-adapter": "^1.6.13",
+    "@ncb/db": "workspace:*",
+    "@ncb/shared": "workspace:*",
+    "better-auth": "^1.6.13",
+    "ejs": "^6.0.1",
+    "nodemailer": "^8.0.10"
+  },
+  "devDependencies": {
+    "@ncb/config": "workspace:*",
+    "@types/ejs": "^3.1.5",
+    "@types/node": "^22.19.19",
+    "@types/nodemailer": "^8.0.0",
+    "eslint": "^10.4.1",
+    "typescript": "^6.0.3",
+    "vitest": "^4.1.8"
+  }
+}

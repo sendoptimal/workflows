@@ -1,0 +1,62 @@
+// Connections — user-stored credentials for external systems.
+// `credential` is the KMS-envelope-encrypted ciphertext; the symmetric DEK is
+// wrapped by the KEK (rotated independently; `kek_version` marks the active
+// wrapping). Decryption happens in the worker just-in-time; the API never
+// returns the cleartext.
+
+model Connection {
+  id         String   @id @default(uuid()) @db.Uuid
+  orgId      String   @db.Uuid
+  projectId  String   @db.Uuid
+  env        String // 'test' | 'live'
+  packKey    String // e.g. 'gmail', 'pipedrive'
+  authType   String // 'oauth2' | 'apikey' | 'basic' | 'custom-header' | 'hmac' | 'sigv4'
+  name       String
+  status     String   @default("active") // 'active' | 'expired' | 'revoked'
+  credential Bytes // encrypted DEK-wrapped credential blob
+  kekVersion Int
+  metadata   Json     @default("{}")
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  createdBy  String?  @db.Uuid
+
+  versions ConnectionVersion[]
+
+  @@index([orgId, projectId, env])
+  @@index([orgId, packKey])
+}
+
+// Connection history — every credential rotation appends a new row so an
+// in-flight run keeps using the credential it started with.
+model ConnectionVersion {
+  id           String    @id @default(uuid()) @db.Uuid
+  orgId        String    @db.Uuid
+  connectionId String    @db.Uuid
+  version      Int
+  credential   Bytes
+  kekVersion   Int
+  createdAt    DateTime  @default(now())
+  retiredAt    DateTime?
+
+  connection Connection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+
+  @@unique([connectionId, version])
+  @@index([orgId])
+}
+
+// OAuth client credentials per unit pack. Platform default in env; orgs can
+// override (BYO client) — stored encrypted same as connection credentials.
+model OAuthClient {
+  id           String   @id @default(uuid()) @db.Uuid
+  orgId        String?  @db.Uuid // null = platform default
+  packKey      String
+  clientId     String
+  clientSecret Bytes // encrypted
+  kekVersion   Int
+  scopes       String[]
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([orgId, packKey])
+  @@index([packKey])
+}

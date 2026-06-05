@@ -1,0 +1,27 @@
+{
+  "id": "apps/api",
+  "title": "apps/api",
+  "description": "The single HTTP surface the web app talks to, plus the public webhook ingress. Internal only for user-facing routes — there is no public developer API.",
+  "source": "@site/docs/apps/api.md",
+  "sourceDirName": "apps",
+  "slug": "/apps/api",
+  "permalink": "/apps/api",
+  "draft": false,
+  "unlisted": false,
+  "tags": [],
+  "version": "current",
+  "sidebarPosition": 2,
+  "frontMatter": {
+    "sidebar_position": 2,
+    "title": "apps/api"
+  },
+  "sidebar": "mainSidebar",
+  "previous": {
+    "title": "apps/web",
+    "permalink": "/apps/web"
+  },
+  "next": {
+    "title": "apps/worker",
+    "permalink": "/apps/worker"
+  }
+}

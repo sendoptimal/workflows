@@ -1,0 +1,23 @@
+{
+  "name": "@ncb/contracts",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Cross-package contract test suite (the non-negotiable layer)",
+  "type": "module",
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "clean": "rm -rf .turbo *.tsbuildinfo"
+  },
+  "devDependencies": {
+    "@ncb/config": "workspace:*",
+    "@ncb/engine": "workspace:*",
+    "@ncb/sdk": "workspace:*",
+    "@ncb/shared": "workspace:*",
+    "eslint": "^10.4.1",
+    "typescript": "^6.0.3",
+    "vitest": "^4.1.8",
+    "zod": "^4.4.3"
+  }
+}

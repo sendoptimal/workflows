@@ -1,0 +1,34 @@
+{
+  "name": "@ncb/worker",
+  "version": "0.0.0",
+  "private": true,
+  "description": "BullMQ workers: engine, scheduler, webhook dispatcher",
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "dotenv -e ../../.env -- tsx watch src/main.ts",
+    "start": "dotenv -e ../../.env -- node dist/main.js",
+    "lint": "eslint src",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "clean": "rm -rf dist .turbo *.tsbuildinfo"
+  },
+  "dependencies": {
+    "@ncb/crypto": "workspace:*",
+    "@ncb/db": "workspace:*",
+    "@ncb/engine": "workspace:*",
+    "@ncb/sdk": "workspace:*",
+    "@ncb/shared": "workspace:*",
+    "@ncb/units-utils": "workspace:*",
+    "bullmq": "^5.78.0",
+    "ioredis": "^5.11.0"
+  },
+  "devDependencies": {
+    "@ncb/config": "workspace:*",
+    "@types/node": "^22.19.19",
+    "eslint": "^10.4.1",
+    "tsx": "^4.22.4",
+    "typescript": "^6.0.3",
+    "vitest": "^4.1.8"
+  }
+}

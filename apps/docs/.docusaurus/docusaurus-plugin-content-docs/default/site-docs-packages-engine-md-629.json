@@ -1,0 +1,27 @@
+{
+  "id": "packages/engine",
+  "title": "@ncb/engine",
+  "description": "The flow execution runtime. Pure TypeScript — no Fastify, no Next, no Prisma imports. Consumed by apps/worker.",
+  "source": "@site/docs/packages/engine.md",
+  "sourceDirName": "packages",
+  "slug": "/packages/engine",
+  "permalink": "/packages/engine",
+  "draft": false,
+  "unlisted": false,
+  "tags": [],
+  "version": "current",
+  "sidebarPosition": 5,
+  "frontMatter": {
+    "sidebar_position": 5,
+    "title": "@ncb/engine"
+  },
+  "sidebar": "mainSidebar",
+  "previous": {
+    "title": "@ncb/units-cli",
+    "permalink": "/packages/units-cli"
+  },
+  "next": {
+    "title": "@ncb/db",
+    "permalink": "/packages/db"
+  }
+}

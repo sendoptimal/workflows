@@ -1,0 +1,27 @@
+{
+  "id": "development/conventions",
+  "title": "Conventions",
+  "description": "Naming",
+  "source": "@site/docs/development/conventions.md",
+  "sourceDirName": "development",
+  "slug": "/development/conventions",
+  "permalink": "/development/conventions",
+  "draft": false,
+  "unlisted": false,
+  "tags": [],
+  "version": "current",
+  "sidebarPosition": 3,
+  "frontMatter": {
+    "sidebar_position": 3,
+    "title": "Conventions"
+  },
+  "sidebar": "mainSidebar",
+  "previous": {
+    "title": "Common workflows",
+    "permalink": "/development/workflows"
+  },
+  "next": {
+    "title": "Glossary",
+    "permalink": "/reference/glossary"
+  }
+}

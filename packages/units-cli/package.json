@@ -1,0 +1,28 @@
+{
+  "name": "@ncb/units-cli",
+  "version": "0.0.0",
+  "description": "Scaffolding CLI for new unit packs",
+  "type": "module",
+  "bin": { "ncb-units": "./dist/cli.js" },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "tsc -p tsconfig.json --watch",
+    "lint": "eslint src",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run --passWithNoTests",
+    "clean": "rm -rf dist .turbo *.tsbuildinfo"
+  },
+  "dependencies": {
+    "@ncb/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "@ncb/config": "workspace:*",
+    "@types/node": "^22.19.19",
+    "eslint": "^10.4.1",
+    "typescript": "^6.0.3",
+    "vitest": "^4.1.8"
+  }
+}

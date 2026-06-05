@@ -1,0 +1,16 @@
+// Append-only event log per run. SOURCE OF TRUTH for run state — `runs` and
+// `run_steps` are projections folded from these events.
+
+model RunEvent {
+  id        String   @id @default(uuid()) @db.Uuid
+  orgId     String   @db.Uuid
+  runId     String   @db.Uuid
+  nodeId    String?
+  attempt   Int?
+  type      String // 'run.started' | 'step.started' | 'step.completed' | 'step.failed' | 'step.retried' | 'step.waited' | 'step.resumed' | 'run.completed' | 'run.failed' | 'run.cancelled'
+  payload   Json     @default("{}")
+  createdAt DateTime @default(now())
+
+  @@index([orgId, runId, createdAt])
+  @@index([type, createdAt])
+}

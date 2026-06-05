@@ -1,0 +1,81 @@
+// Triggers — the entry point of a flow. Type drives wake-up behaviour.
+
+model Trigger {
+  id              String   @id @default(uuid()) @db.Uuid
+  orgId           String   @db.Uuid
+  projectId       String   @db.Uuid
+  flowId          String   @db.Uuid
+  env             String // 'test' | 'live'
+  type            String // 'webhook' | 'schedule' | 'polling' | 'manual'
+  status          String   @default("active") // 'active' | 'paused' | 'error'
+  // Webhook: 256-bit unguessable id used in /hooks/:triggerId
+  publicId        String?  @unique
+  hmacSecret      Bytes? // KEK-encrypted provider signing key (passed to the pack's verify())
+  // Provider subscription handles — needed to DELETE the webhook on undeploy.
+  externalId      String? // provider's subscription id (e.g. Calendly subscription URI)
+  externalUri     String? // optional full resource URI if the delete endpoint needs it
+  packVersion     String? // pinned pack version, so the ingress can resolve the trigger def
+  // Schedule: standard cron expression + timezone
+  cronExpression  String?
+  timezone        String?
+  // Polling: pack/unit + interval + dedupe extractor path
+  packKey         String?
+  unitKey         String?
+  pollIntervalSec Int?
+  dedupePath      String?
+  // Polling: which connection (OAuth token) to use when calling the external API
+  connectionId    String?  @db.Uuid
+  config          Json     @default("{}")
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  samples TriggerSample[]
+  dedupe  TriggerDedupe[]
+  cursor  TriggerCursor?
+
+  @@index([orgId, projectId, flowId])
+  @@index([type, status])
+}
+
+// Last N captured payloads per trigger; drives the data picker UI.
+// `inferredSchema` is a JSON Schema synthesised from the samples for arbitrary
+// (unknown) webhooks.
+model TriggerSample {
+  id             String   @id @default(uuid()) @db.Uuid
+  orgId          String   @db.Uuid
+  triggerId      String   @db.Uuid
+  payload        Json
+  inferredSchema Json?
+  capturedAt     DateTime @default(now())
+
+  trigger Trigger @relation(fields: [triggerId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, triggerId, capturedAt])
+}
+
+// Per-polling-trigger seen-id store. We retain up to N rows per trigger and
+// evict by capturedAt; the engine LOOKUPs on dedupeKey before enqueueing a run.
+model TriggerDedupe {
+  id         String   @id @default(uuid()) @db.Uuid
+  triggerId  String   @db.Uuid
+  dedupeKey  String
+  orgId      String   @db.Uuid
+  capturedAt DateTime @default(now())
+
+  trigger Trigger @relation(fields: [triggerId], references: [id], onDelete: Cascade)
+
+  @@unique([triggerId, dedupeKey])
+  @@index([orgId])
+  @@index([triggerId, capturedAt])
+}
+
+// Opaque cursor per polling trigger — persisted after each successful poll so
+// the poller knows where to resume. Stored as a plain string; packs interpret
+// it (e.g. ISO timestamp, page token, sequential id).
+model TriggerCursor {
+  triggerId String   @id @db.Uuid
+  cursor    String
+  updatedAt DateTime @updatedAt
+
+  trigger Trigger @relation(fields: [triggerId], references: [id], onDelete: Cascade)
+}

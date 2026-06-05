@@ -1,0 +1,33 @@
+{
+  "name": "@ncb/sdk",
+  "version": "0.0.0",
+  "description": "NCB Unit SDK — defineUnit, defineTrigger, defineUnitPack, RunContext",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" },
+    "./pii": { "types": "./dist/pii.d.ts", "import": "./dist/pii.js" },
+    "./signatures": { "types": "./dist/ctx/signatures.d.ts", "import": "./dist/ctx/signatures.js" }
+  },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "tsc -p tsconfig.json --watch",
+    "lint": "eslint src",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "clean": "rm -rf dist .turbo *.tsbuildinfo"
+  },
+  "dependencies": {
+    "@ncb/shared": "workspace:*",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@ncb/config": "workspace:*",
+    "@types/node": "^22.19.19",
+    "eslint": "^10.4.1",
+    "typescript": "^6.0.3",
+    "vitest": "^4.1.8"
+  }
+}

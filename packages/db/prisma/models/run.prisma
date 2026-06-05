@@ -1,0 +1,97 @@
+// Runs — the execution-level row. `run_events` is the source of truth; this
+// row is a projection updated as events are appended. Status reflects the
+// last event folded in.
+
+model Run {
+  id             String    @id @default(uuid()) @db.Uuid
+  orgId          String    @db.Uuid
+  projectId      String    @db.Uuid
+  flowId         String    @db.Uuid
+  flowVersionId  String    @db.Uuid
+  triggerId      String?   @db.Uuid
+  env            String // 'test' | 'live'
+  status         String    @default("queued") // 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'waiting'
+  startedAt      DateTime?
+  finishedAt     DateTime?
+  durationMs     Int?
+  taskCount      Int       @default(0)
+  concurrencyKey String // 'org:<id>' or 'org:<id>:conn:<id>'
+  triggeredBy    String?   @db.Uuid
+  inputPayload   Json?
+  // Replay lineage: if this run was a replay, the original run id.
+  replayOf       String?   @db.Uuid
+  createdAt      DateTime  @default(now())
+
+  steps RunStep[]
+  waits RunWait[]
+
+  @@index([orgId, projectId, status, createdAt])
+  @@index([flowId, createdAt])
+  @@index([triggerId, createdAt])
+}
+
+// Per-step projection over run_events.
+model RunStep {
+  id           String    @id @default(uuid()) @db.Uuid
+  orgId        String    @db.Uuid
+  runId        String    @db.Uuid
+  nodeId       String // matches graph.nodes[].id
+  packKey      String
+  packVersion  String
+  unitKey      String
+  unitVersion  Int
+  status       String // 'pending' | 'running' | 'succeeded' | 'failed' | 'skipped' | 'waiting'
+  attempt      Int       @default(1)
+  startedAt    DateTime?
+  finishedAt   DateTime?
+  durationMs   Int?
+  // Inputs/outputs inline for small payloads; spilled to S3 if oversized.
+  input        Json?
+  output       Json?
+  inputS3Key   String?
+  outputS3Key  String?
+  errorCode    String?
+  errorMessage String?
+  taskCount    Int       @default(1)
+
+  run Run @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@unique([runId, nodeId, attempt])
+  @@index([orgId, runId])
+}
+
+// Suspended runs awaiting a wake-up. The wakeup-timer worker scans
+// `wakeAt <= now()`; an event-arrival path looks up by `eventName`.
+model RunWait {
+  id        String    @id @default(uuid()) @db.Uuid
+  orgId     String    @db.Uuid
+  runId     String    @db.Uuid
+  nodeId    String
+  attempt   Int
+  // Timer-based suspension (ctx.sleep).
+  wakeAt    DateTime?
+  // Event-based suspension (ctx.waitFor).
+  eventName String?
+  ttl       DateTime?
+  createdAt DateTime  @default(now())
+  resumedAt DateTime?
+
+  run Run @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, wakeAt])
+  @@index([eventName])
+}
+
+// Large log payloads spill to S3; this row keeps a pointer.
+model RunLog {
+  id        String   @id @default(uuid()) @db.Uuid
+  orgId     String   @db.Uuid
+  runId     String   @db.Uuid
+  nodeId    String?
+  level     String // 'debug' | 'info' | 'warn' | 'error'
+  message   String
+  s3Key     String? // present when oversized
+  emittedAt DateTime @default(now())
+
+  @@index([orgId, runId, emittedAt])
+}

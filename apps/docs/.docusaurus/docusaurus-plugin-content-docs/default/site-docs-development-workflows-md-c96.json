@@ -1,0 +1,27 @@
+{
+  "id": "development/workflows",
+  "title": "Common workflows",
+  "description": "Daily",
+  "source": "@site/docs/development/workflows.md",
+  "sourceDirName": "development",
+  "slug": "/development/workflows",
+  "permalink": "/development/workflows",
+  "draft": false,
+  "unlisted": false,
+  "tags": [],
+  "version": "current",
+  "sidebarPosition": 2,
+  "frontMatter": {
+    "sidebar_position": 2,
+    "title": "Common workflows"
+  },
+  "sidebar": "mainSidebar",
+  "previous": {
+    "title": "Setup",
+    "permalink": "/development/setup"
+  },
+  "next": {
+    "title": "Conventions",
+    "permalink": "/development/conventions"
+  }
+}

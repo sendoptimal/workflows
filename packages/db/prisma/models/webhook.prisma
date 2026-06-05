@@ -1,0 +1,40 @@
+// Outbound webhooks — orgs subscribe to engine events; a delivery worker
+// signs each payload with HMAC-SHA256 over the body using the per-sub secret
+// and POSTs to the target URL with retry + dead-letter.
+
+model WebhookSubscription {
+  id         String   @id @default(uuid()) @db.Uuid
+  orgId      String   @db.Uuid
+  projectId  String?  @db.Uuid // null = org-wide
+  events     String[] // 'run.succeeded' | 'run.failed' | 'connection.expired' | 'flow.published'
+  targetUrl  String
+  secret     Bytes // encrypted HMAC secret
+  kekVersion Int
+  status     String   @default("active") // 'active' | 'paused' | 'dead'
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  deliveries WebhookDelivery[]
+
+  @@index([orgId, status])
+}
+
+model WebhookDelivery {
+  id             String    @id @default(uuid()) @db.Uuid
+  orgId          String    @db.Uuid
+  subscriptionId String    @db.Uuid
+  event          String
+  payload        Json
+  attempt        Int       @default(1)
+  status         String    @default("pending") // 'pending' | 'delivered' | 'failed' | 'dead'
+  responseStatus Int?
+  responseBody   String?
+  nextAttemptAt  DateTime?
+  deliveredAt    DateTime?
+  createdAt      DateTime  @default(now())
+
+  subscription WebhookSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, status, nextAttemptAt])
+  @@index([subscriptionId, createdAt])
+}
