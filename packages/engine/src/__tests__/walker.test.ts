@@ -17,6 +17,7 @@ function makeUnit(opts: {
   unitVersion?: number;
   inputs?: z.ZodTypeAny;
   outputs?: z.ZodTypeAny;
+  retry?: { maxAttempts: number; backoffMs?: number };
   run: (ctx: { inputs: unknown; attempt: number }) => unknown;
 }): ExecutableUnit {
   return {
@@ -26,6 +27,7 @@ function makeUnit(opts: {
     unitVersion: opts.unitVersion ?? 1,
     inputs: opts.inputs ?? z.any(),
     outputs: opts.outputs ?? z.any(),
+    ...(opts.retry ? { retry: opts.retry } : {}),
     run: (ctx) => Promise.resolve(opts.run(ctx as { inputs: unknown; attempt: number })),
   };
 }
@@ -105,6 +107,176 @@ describe('runFlow — happy path linear chain', () => {
     expect(proj.steps[1]!.input).toEqual({ text: 'hi Meera' });
     expect(proj.steps[1]!.output).toEqual({ loud: 'HI MEERA' });
     expect(proj.run.taskCount).toBe(2);
+  });
+});
+
+describe('runFlow — unit-declared retry policy', () => {
+  it('retries using the UNIT default when the node has no retry config', async () => {
+    let calls = 0;
+    const units = {
+      flaky: makeUnit({
+        unitKey: 'flaky',
+        // The unit owns its step's retry behavior — no node.retry below.
+        retry: { maxAttempts: 3, backoffMs: 0 },
+        run: () => {
+          calls += 1;
+          if (calls < 3) throw new Error('transient');
+          return { ok: true };
+        },
+      }),
+    };
+    const graph: FlowGraph = {
+      startNodeId: 'n1',
+      nodes: [{ id: 'n1', packKey: 'test', packVersion: '0.1.0', unitKey: 'flaky', inputs: {} }],
+    };
+    const result = await runFlow({
+      runId: 'r-unit-retry',
+      orgId: 'o1',
+      graph,
+      events: new InMemoryEventStore(),
+      resolver: makeResolver(units),
+      sleepFn: () => Promise.resolve(),
+    });
+    expect(result.status).toBe('succeeded');
+    expect(calls).toBe(3);
+  });
+
+  it('node.retry overrides the unit default', async () => {
+    let calls = 0;
+    const units = {
+      flaky: makeUnit({
+        unitKey: 'flaky',
+        retry: { maxAttempts: 5, backoffMs: 0 }, // unit would allow 5…
+        run: () => {
+          calls += 1;
+          throw new Error('always fails');
+        },
+      }),
+    };
+    const graph: FlowGraph = {
+      startNodeId: 'n1',
+      nodes: [
+        {
+          id: 'n1',
+          packKey: 'test',
+          packVersion: '0.1.0',
+          unitKey: 'flaky',
+          inputs: {},
+          retry: { maxAttempts: 2, backoffMs: 0 }, // …but the flow caps at 2.
+        },
+      ],
+    };
+    const result = await runFlow({
+      runId: 'r-override',
+      orgId: 'o1',
+      graph,
+      events: new InMemoryEventStore(),
+      resolver: makeResolver(units),
+      sleepFn: () => Promise.resolve(),
+    });
+    expect(result.status).toBe('failed');
+    expect(calls).toBe(2);
+  });
+});
+
+describe('runFlow — onError: continue (failure branching)', () => {
+  it('does not halt; records an error envelope and runs the next step', async () => {
+    const trail: string[] = [];
+    let captured: unknown;
+    const units = {
+      boom: makeUnit({
+        unitKey: 'boom',
+        run: () => {
+          trail.push('boom');
+          throw new Error('kaboom');
+        },
+      }),
+      after: makeUnit({
+        unitKey: 'after',
+        run: ({ inputs }) => {
+          trail.push('after');
+          captured = inputs;
+          return { ok: true };
+        },
+      }),
+    };
+    const graph: FlowGraph = {
+      startNodeId: 'n1',
+      nodes: [
+        {
+          id: 'n1',
+          packKey: 'test',
+          packVersion: '0.1.0',
+          unitKey: 'boom',
+          inputs: {},
+          onError: 'continue',
+          next: 'n2',
+        },
+        {
+          id: 'n2',
+          packKey: 'test',
+          packVersion: '0.1.0',
+          unitKey: 'after',
+          // Pull the failed step's error envelope so we can assert it's branchable.
+          inputs: { ok: '{{ steps.n1.output.ok }}', err: '{{ steps.n1.output.error.message }}' },
+        },
+      ],
+    };
+    const result = await runFlow({
+      runId: 'r-onerror',
+      orgId: 'o1',
+      graph,
+      events: new InMemoryEventStore(),
+      resolver: makeResolver(units),
+      sleepFn: () => Promise.resolve(),
+    });
+    expect(result.status).toBe('succeeded');
+    expect(trail).toEqual(['boom', 'after']);
+    expect(captured).toEqual({ ok: false, err: 'kaboom' });
+  });
+
+  it('default (halt) still stops the run on failure', async () => {
+    const trail: string[] = [];
+    const units = {
+      boom: makeUnit({
+        unitKey: 'boom',
+        run: () => {
+          trail.push('boom');
+          throw new Error('kaboom');
+        },
+      }),
+      after: makeUnit({
+        unitKey: 'after',
+        run: () => {
+          trail.push('after');
+          return {};
+        },
+      }),
+    };
+    const graph: FlowGraph = {
+      startNodeId: 'n1',
+      nodes: [
+        {
+          id: 'n1',
+          packKey: 'test',
+          packVersion: '0.1.0',
+          unitKey: 'boom',
+          inputs: {},
+          next: 'n2',
+        },
+        { id: 'n2', packKey: 'test', packVersion: '0.1.0', unitKey: 'after', inputs: {} },
+      ],
+    };
+    const result = await runFlow({
+      runId: 'r-halt',
+      orgId: 'o1',
+      graph,
+      events: new InMemoryEventStore(),
+      resolver: makeResolver(units),
+      sleepFn: () => Promise.resolve(),
+    });
+    expect(result.status).toBe('failed');
+    expect(trail).toEqual(['boom']);
   });
 });
 
@@ -320,7 +492,7 @@ describe('runFlow — 401 auth retry', () => {
     // Connection loader was called twice: initial load + refresh
     expect(loaderCalls).toBe(2);
     // Check retry event was emitted with auth_refresh reason
-    const retryEvents = events.snapshot().filter(e => e.type === 'step.retried');
+    const retryEvents = events.snapshot().filter((e) => e.type === 'step.retried');
     expect(retryEvents.length).toBe(1);
     expect((retryEvents[0]!.payload as { reason?: string }).reason).toBe('auth_refresh');
   });

@@ -44,10 +44,13 @@ packages/db/prisma/migrations/dev.db*
 .local/
 tmp/
 
-# Terraform
-infra/terraform/.terraform/
-infra/terraform/*.tfstate
-infra/terraform/*.tfstate.*
-infra/terraform/*.tfvars
-!infra/terraform/*.tfvars.example
-infra/terraform/.terraform.lock.hcl
+# Terraform (recursive — covers environments/* and modules/*)
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+crash.log
+crash.*.log
+# Lambda build artifacts produced by archive_file
+infra/terraform/modules/*/.build/

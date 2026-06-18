@@ -12,6 +12,7 @@
  *   step.failed      → UPDATE RunStep (status='failed', errorCode, errorMessage) + INSERT RunLog
  *   run.completed    → UPDATE Run (status='succeeded', finishedAt, durationMs)
  *   run.failed       → UPDATE Run (status='failed', finishedAt) + INSERT RunLog
+ *   run.filtered     → UPDATE Run (status='filtered', finishedAt) + INSERT RunLog (info)
  */
 import { randomUUID } from 'node:crypto';
 import { getPrismaClient, enterTenant } from '@ncb/db';
@@ -110,7 +111,11 @@ export function createPrismaEventStore(orgId: string, meta: RunMeta): EventStore
           case 'step.completed': {
             const p = input.payload as { output?: unknown; durationMs?: number };
             await db.runStep.updateMany({
-              where: { runId: input.runId, nodeId: input.nodeId ?? '', attempt: input.attempt ?? 1 },
+              where: {
+                runId: input.runId,
+                nodeId: input.nodeId ?? '',
+                attempt: input.attempt ?? 1,
+              },
               data: {
                 status: 'succeeded',
                 finishedAt: new Date(),
@@ -123,16 +128,28 @@ export function createPrismaEventStore(orgId: string, meta: RunMeta): EventStore
 
           case 'step.retried': {
             await db.runStep.updateMany({
-              where: { runId: input.runId, nodeId: input.nodeId ?? '', attempt: (input.attempt ?? 2) - 1 },
+              where: {
+                runId: input.runId,
+                nodeId: input.nodeId ?? '',
+                attempt: (input.attempt ?? 2) - 1,
+              },
               data: { status: 'failed', finishedAt: new Date() },
             });
             break;
           }
 
           case 'step.failed': {
-            const p = input.payload as { errorCode?: string; errorMessage?: string; durationMs?: number };
+            const p = input.payload as {
+              errorCode?: string;
+              errorMessage?: string;
+              durationMs?: number;
+            };
             await db.runStep.updateMany({
-              where: { runId: input.runId, nodeId: input.nodeId ?? '', attempt: input.attempt ?? 1 },
+              where: {
+                runId: input.runId,
+                nodeId: input.nodeId ?? '',
+                attempt: input.attempt ?? 1,
+              },
               data: {
                 status: 'failed',
                 finishedAt: new Date(),
@@ -165,7 +182,11 @@ export function createPrismaEventStore(orgId: string, meta: RunMeta): EventStore
           }
 
           case 'run.failed': {
-            const p = input.payload as { errorCode?: string; errorMessage?: string; nodeId?: string };
+            const p = input.payload as {
+              errorCode?: string;
+              errorMessage?: string;
+              nodeId?: string;
+            };
             const now = new Date();
             const durationMs = runStartedAt ? now.getTime() - runStartedAt.getTime() : null;
             await db.run.update({
@@ -181,6 +202,27 @@ export function createPrismaEventStore(orgId: string, meta: RunMeta): EventStore
                 nodeId: p.nodeId ?? null,
                 level: 'error',
                 message: msg,
+              },
+            });
+            break;
+          }
+
+          case 'run.filtered': {
+            const p = input.payload as { nodeId?: string; reason?: string };
+            const now = new Date();
+            const durationMs = runStartedAt ? now.getTime() - runStartedAt.getTime() : null;
+            await db.run.update({
+              where: { id: input.runId },
+              data: { status: 'filtered', finishedAt: now, durationMs },
+            });
+            await db.runLog.create({
+              data: {
+                id: randomUUID(),
+                orgId,
+                runId: input.runId,
+                nodeId: p.nodeId ?? null,
+                level: 'info',
+                message: p.reason ?? 'Run stopped by filter',
               },
             });
             break;

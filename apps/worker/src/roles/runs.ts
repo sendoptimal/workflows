@@ -6,7 +6,6 @@
  * Owns NO trigger-side concerns. Safe to run N replicas behind the same
  * Redis queue; BullMQ partitions jobs across consumers.
  */
-import { InMemoryEventStore } from '@ncb/engine';
 import { mountRunWorker } from '@ncb/engine/bullmq';
 import type { Worker } from 'bullmq';
 import { bootRegistry } from '../registry/index.js';
@@ -28,7 +27,11 @@ export interface RunsRoleHandle {
 }
 
 export async function startRunsRole(opts: StartRunsRoleOptions): Promise<RunsRoleHandle> {
-  const log = opts.log ?? ((m): void => { console.warn(m); });
+  const log =
+    opts.log ??
+    ((m): void => {
+      console.warn(m);
+    });
   const { registry, discovered } = await bootRegistry();
   log(
     `[worker:runs] registry boot: ${String(discovered.length)} pack(s), ${String(registry.listUnits().length)} unit(s)`,
@@ -52,7 +55,9 @@ export async function startRunsRole(opts: StartRunsRoleOptions): Promise<RunsRol
       });
       log(`[worker:runs]   oauth: ${packKey} → refresh enabled`);
     } else {
-      log(`[worker:runs]   oauth: ${packKey} → no client creds (NCB_OAUTH_${slug}__CLIENT_ID missing)`);
+      log(
+        `[worker:runs]   oauth: ${packKey} → no client creds (NCB_OAUTH_${slug}__CLIENT_ID missing)`,
+      );
     }
   }
 
@@ -60,23 +65,27 @@ export async function startRunsRole(opts: StartRunsRoleOptions): Promise<RunsRol
   const kvHandle = createRedisKv(opts.connection);
   const worker = mountRunWorker({
     connection: opts.connection,
-    // Fallback in-memory store for jobs that lack projectId (legacy/test jobs)
-    events: new InMemoryEventStore(),
     resolver: registryResolver(registry),
     connectionLoader,
     createKv: kvHandle.createKv,
-    buildArgs: (data) => ({
-      events: data.projectId
-        ? createPrismaEventStore(data.orgId, {
-            projectId: data.projectId,
-            flowId: data.flowId ?? '',
-            flowVersionId: data.flowVersionId ?? '',
-            triggerId: data.triggerId,
-            env: data.env ?? data.mode ?? 'live',
-            inputPayload: data.triggerInput,
-          })
-        : new InMemoryEventStore(),
-    }),
+    // Every run persists to the DB event store, scoped to its tenant. A job
+    // without a projectId cannot be persisted, so we refuse to run it rather
+    // than silently execute against a throwaway in-memory store.
+    createEvents: (data) => {
+      if (!data.projectId) {
+        throw new Error(
+          `run ${data.runId} is missing projectId — refusing to execute without a persistent event store`,
+        );
+      }
+      return createPrismaEventStore(data.orgId, {
+        projectId: data.projectId,
+        flowId: data.flowId ?? '',
+        flowVersionId: data.flowVersionId ?? '',
+        triggerId: data.triggerId,
+        env: data.env ?? data.mode ?? 'live',
+        inputPayload: data.triggerInput,
+      });
+    },
   });
   log(`[worker:runs] engine worker mounted on queue "${worker.name}" (kv enabled)`);
   return {

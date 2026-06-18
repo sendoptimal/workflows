@@ -7,14 +7,11 @@ import {
   type UnitDefinition,
   type ReplayMode,
   type LoadOptionsFn,
+  type UnitRetryPolicy,
 } from './types.js';
 import { assertValidKey, assertValidVersion } from './validate.js';
 
-export interface DefineUnitInput<
-  I extends z.ZodTypeAny,
-  O extends z.ZodTypeAny,
-  C = undefined,
-> {
+export interface DefineUnitInput<I extends z.ZodTypeAny, O extends z.ZodTypeAny, C = undefined> {
   key: string;
   displayName: string;
   description?: string;
@@ -27,6 +24,8 @@ export interface DefineUnitInput<
   outputs: O;
   auth?: UnitAuthRef;
   replayMode?: ReplayMode;
+  /** Default retry policy for this unit's step (flow author can override per node). */
+  retry?: UnitRetryPolicy;
   /** Per-field dynamic dropdown loaders, keyed by top-level input field name. */
   loadOptions?: Record<string, LoadOptionsFn<C>>;
   run: (ctx: RunContext<z.infer<I>, C>) => Promise<z.infer<O>>;
@@ -50,6 +49,7 @@ export function defineUnit<I extends z.ZodTypeAny, O extends z.ZodTypeAny, C = u
     outputs: def.outputs,
     ...(def.auth ? { auth: def.auth } : {}),
     ...(def.replayMode ? { replayMode: def.replayMode } : {}),
+    ...(def.retry ? { retry: def.retry } : {}),
     ...(def.loadOptions ? { loadOptions: def.loadOptions } : {}),
     run: def.run,
   };

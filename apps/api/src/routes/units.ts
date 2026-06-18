@@ -55,11 +55,12 @@ export const unitsRoutes: FastifyPluginCallback = (app, _opts, done) => {
       // If the pack has OAuth providers, the trigger needs a connection too
       const oauthProviders = app.units.listOAuthProviders(params.packKey);
       const authSchemes = app.units.listAuthSchemes(params.packKey);
-      const auth = oauthProviders.length > 0
-        ? { type: oauthProviders[0]!.key, required: true }
-        : authSchemes.length > 0
-          ? { type: authSchemes[0]!.key, required: true }
-          : null;
+      const auth =
+        oauthProviders.length > 0
+          ? { type: oauthProviders[0]!.key, required: true }
+          : authSchemes.length > 0
+            ? { type: authSchemes[0]!.key, required: true }
+            : null;
       const triggerInputSchema = trigger.inputs
         ? annotateDynamicOptions(
             annotateExpressions(z.toJSONSchema(trigger.inputs)),
@@ -73,7 +74,7 @@ export const unitsRoutes: FastifyPluginCallback = (app, _opts, done) => {
         unitKey: trigger.key,
         unitVersion: 1,
         displayName: trigger.displayName,
-        description: undefined,
+        description: trigger.description,
         category: 'trigger',
         defaultVersion: 1,
         auth,
@@ -81,6 +82,7 @@ export const unitsRoutes: FastifyPluginCallback = (app, _opts, done) => {
         inputSchema: triggerInputSchema,
         outputSchema,
         setupEventLabel: trigger.setupEventLabel ?? null,
+        triggerType: trigger.type,
       });
     }
 
@@ -141,6 +143,9 @@ export const unitsRoutes: FastifyPluginCallback = (app, _opts, done) => {
       iconUrl: meta?.iconUrl,
       inputSchema,
       outputSchema,
+      // Unit-declared default execution policy so the builder can show it as the
+      // baseline and let a flow author override it per node.
+      retry: resolved.retry ?? null,
     });
   });
 
@@ -178,7 +183,12 @@ export const unitsRoutes: FastifyPluginCallback = (app, _opts, done) => {
       if (!loader) {
         let resolved;
         try {
-          resolved = app.units.getUnit(params.packKey, params.packVersion, params.unitKey, body.version);
+          resolved = app.units.getUnit(
+            params.packKey,
+            params.packVersion,
+            params.unitKey,
+            body.version,
+          );
         } catch (err) {
           if (err instanceof UnitRegistryError) return reply.notFound(err.message);
           throw err;
@@ -192,7 +202,11 @@ export const unitsRoutes: FastifyPluginCallback = (app, _opts, done) => {
         select: { orgId: true, projectId: true },
       });
       if (!conn) return reply.notFound('Connection not found');
-      await requirePermission({ userId: session.user.id, projectId: conn.projectId, minRole: 'editor' });
+      await requirePermission({
+        userId: session.user.id,
+        projectId: conn.projectId,
+        minRole: 'editor',
+      });
       enterTenant({ orgId: conn.orgId, userId: session.user.id });
 
       let connection: unknown;
@@ -211,9 +225,12 @@ export const unitsRoutes: FastifyPluginCallback = (app, _opts, done) => {
         // expiresAt may be stored as Unix seconds (new) or milliseconds (old connections).
         // Heuristic: timestamps > 1e12 are milliseconds (year ~2001+ in ms), else seconds.
         const rawExpiry = typeof cred.expiresAt === 'number' ? cred.expiresAt : null;
-        const expiresAtSeconds = rawExpiry === null ? null
-          : rawExpiry > 1e12 ? Math.floor(rawExpiry / 1000)  // ms → seconds
-          : rawExpiry;                                         // already seconds
+        const expiresAtSeconds =
+          rawExpiry === null
+            ? null
+            : rawExpiry > 1e12
+              ? Math.floor(rawExpiry / 1000) // ms → seconds
+              : rawExpiry; // already seconds
         const nowSeconds = Math.floor(Date.now() / 1000);
         const needsRefresh = expiresAtSeconds !== null && expiresAtSeconds - nowSeconds < 60;
         const refreshToken = typeof cred.refreshToken === 'string' ? cred.refreshToken : null;
@@ -233,7 +250,9 @@ export const unitsRoutes: FastifyPluginCallback = (app, _opts, done) => {
                 ...cred,
                 accessToken: result.accessToken,
                 ...(result.refreshToken ? { refreshToken: result.refreshToken } : {}),
-                expiresAt: result.expiresIn ? Math.floor(Date.now() / 1000) + result.expiresIn : null,
+                expiresAt: result.expiresIn
+                  ? Math.floor(Date.now() / 1000) + result.expiresIn
+                  : null,
               };
               // Persist the refreshed token so subsequent calls don't re-refresh.
               const blob = encryptJson(newCred, app.oauth.kek);
@@ -252,7 +271,10 @@ export const unitsRoutes: FastifyPluginCallback = (app, _opts, done) => {
               // Refresh failed — log and fall through with the current token.
               // The worker refresher is authoritative for marking connections expired;
               // we don't do it here to avoid false positives (e.g. transient network errors).
-              app.log.warn({ err: refreshErr, connectionId: body.connectionId }, '[options] proactive token refresh failed, proceeding with current token');
+              app.log.warn(
+                { err: refreshErr, connectionId: body.connectionId },
+                '[options] proactive token refresh failed, proceeding with current token',
+              );
             }
           }
         }
@@ -274,7 +296,10 @@ export const unitsRoutes: FastifyPluginCallback = (app, _opts, done) => {
       } catch (err) {
         return reply
           .code(502)
-          .send({ error: 'loadOptions failed', detail: err instanceof Error ? err.message : 'unknown' });
+          .send({
+            error: 'loadOptions failed',
+            detail: err instanceof Error ? err.message : 'unknown',
+          });
       }
     },
   );
@@ -372,7 +397,22 @@ function annotateExpressions(schema: unknown): unknown {
   const isLeafType =
     type === 'string' || type === 'number' || type === 'integer' || type === 'boolean';
   const hasEnum = Array.isArray(node.enum);
-  if (isLeafType && !hasEnum) {
+  // A `z.unknown()` / `z.any()` field serialises to a schema with no `type` and
+  // no structural keywords (just `{}`). These are deliberately flexible scalars —
+  // a value that may also be a `{{ steps.X.output }}` reference — so treat them
+  // as expression-capable too. Otherwise they render as a plain box with no fx
+  // button and no way to pull in data from a previous step.
+  const isStructural =
+    type === 'object' ||
+    type === 'array' ||
+    node.properties !== undefined ||
+    node.items !== undefined ||
+    node.additionalProperties !== undefined ||
+    Array.isArray(node.anyOf) ||
+    Array.isArray(node.oneOf) ||
+    Array.isArray(node.allOf);
+  const isUntypedLeaf = type === undefined && !isStructural;
+  if ((isLeafType || isUntypedLeaf) && !hasEnum) {
     node['x-ncb-expression'] = true;
   }
   return node;

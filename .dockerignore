@@ -1,0 +1,20 @@
+# Keep the build context small and deterministic.
+# NOTE: apps/web and apps/docs are pnpm workspace members (apps/*), so their
+# package.json must stay in the context or `pnpm install --frozen-lockfile`
+# fails. We don't build them (the install/build below is filtered to the
+# api+worker graph), but we can't fully exclude them.
+**/node_modules
+**/dist
+**/.turbo
+**/*.tsbuildinfo
+.git
+.github
+.husky
+.changeset
+infra
+**/coverage
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store

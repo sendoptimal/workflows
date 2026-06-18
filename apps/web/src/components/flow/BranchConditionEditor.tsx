@@ -18,25 +18,65 @@ const OPERATORS: {
   needsCompareTo: boolean;
   hint?: string;
 }[] = [
-  { value: 'equals',                 label: 'equals',              needsCompareTo: true },
-  { value: 'not_equals',             label: 'does not equal',      needsCompareTo: true },
-  { value: 'contains',               label: 'contains',            needsCompareTo: true },
-  { value: 'not_contains',           label: 'does not contain',    needsCompareTo: true },
-  { value: 'starts_with',            label: 'starts with',         needsCompareTo: true },
-  { value: 'ends_with',              label: 'ends with',           needsCompareTo: true },
-  { value: 'one_of',                 label: 'is one of',           needsCompareTo: true, hint: 'comma-separated: gmail.com, yahoo.com' },
-  { value: 'not_one_of',             label: 'is not one of',       needsCompareTo: true, hint: 'comma-separated list' },
-  { value: 'greater_than',           label: '>',                   needsCompareTo: true },
-  { value: 'less_than',              label: '<',                   needsCompareTo: true },
-  { value: 'greater_than_or_equals', label: '≥',                   needsCompareTo: true },
-  { value: 'less_than_or_equals',    label: '≤',                   needsCompareTo: true },
-  { value: 'is_empty',               label: 'is empty',            needsCompareTo: false },
-  { value: 'is_not_empty',           label: 'is not empty',        needsCompareTo: false },
-  { value: 'is_true',                label: 'is true',             needsCompareTo: false },
-  { value: 'is_false',               label: 'is false',            needsCompareTo: false },
+  { value: 'equals', label: 'equals', needsCompareTo: true },
+  { value: 'not_equals', label: 'does not equal', needsCompareTo: true },
+  { value: 'contains', label: 'contains', needsCompareTo: true },
+  { value: 'not_contains', label: 'does not contain', needsCompareTo: true },
+  { value: 'starts_with', label: 'starts with', needsCompareTo: true },
+  { value: 'ends_with', label: 'ends with', needsCompareTo: true },
+  {
+    value: 'one_of',
+    label: 'is one of',
+    needsCompareTo: true,
+    hint: 'comma-separated: gmail.com, yahoo.com',
+  },
+  {
+    value: 'not_one_of',
+    label: 'is not one of',
+    needsCompareTo: true,
+    hint: 'comma-separated list',
+  },
+  {
+    value: 'matches_regex',
+    label: 'matches regex',
+    needsCompareTo: true,
+    hint: String.raw`pattern, e.g. ^\d{4}$ or /foo/i`,
+  },
+  {
+    value: 'not_matches_regex',
+    label: 'does not match regex',
+    needsCompareTo: true,
+    hint: 'regex pattern',
+  },
+  { value: 'greater_than', label: '>', needsCompareTo: true },
+  { value: 'less_than', label: '<', needsCompareTo: true },
+  { value: 'greater_than_or_equals', label: '≥', needsCompareTo: true },
+  { value: 'less_than_or_equals', label: '≤', needsCompareTo: true },
+  { value: 'is_empty', label: 'is empty', needsCompareTo: false },
+  { value: 'is_not_empty', label: 'is not empty', needsCompareTo: false },
+  { value: 'is_true', label: 'is true', needsCompareTo: false },
+  { value: 'is_false', label: 'is false', needsCompareTo: false },
 ];
 
 const randomId = () => `g_${Math.random().toString(36).slice(2, 8)}`;
+
+const NEEDS_COMPARE_TO = new Set(OPERATORS.filter((o) => o.needsCompareTo).map((o) => o.value));
+
+function isBlankField(v: unknown): boolean {
+  return v === undefined || v === null || (typeof v === 'string' && v.trim() === '');
+}
+
+/**
+ * Mirrors the engine's `isConditionComplete`: a left operand is always needed,
+ * and comparison operators also need a right operand. Incomplete rows are
+ * dormant at runtime, so the editor flags them instead of letting a path
+ * silently never run.
+ */
+function isConditionComplete(cond: BranchConditionDraft): boolean {
+  if (isBlankField(cond.value)) return false;
+  if (NEEDS_COMPARE_TO.has(cond.operator)) return !isBlankField(cond.compareTo);
+  return true;
+}
 
 /** Migrate a path that only has flat `conditions[]` into the new group model. */
 function toGroups(path: BranchPathDraft): ConditionGroupDraft[] {
@@ -58,9 +98,7 @@ export function BranchConditionEditor({
   upstream,
   samples,
 }: BranchConditionEditorProps): React.ReactElement {
-  const [expandedPath, setExpandedPath] = useState<string | null>(
-    branches.paths[0]?.id ?? null,
-  );
+  const [expandedPath, setExpandedPath] = useState<string | null>(branches.paths[0]?.id ?? null);
 
   const updatePath = (pathId: string, updater: (p: BranchPathDraft) => BranchPathDraft) => {
     onChange({
@@ -81,7 +119,8 @@ export function BranchConditionEditor({
           button on any field to pick data from{' '}
           <span className="font-semibold text-foreground">
             {upstream.length} previous step{upstream.length !== 1 ? 's' : ''}
-          </span>.
+          </span>
+          .
         </p>
       ) : null}
 
@@ -106,6 +145,11 @@ export function BranchConditionEditor({
         const groups = toGroups(path);
         const isFallback = groups.length === 0 || groups.every((g) => g.conditions.length === 0);
         const totalConditions = groups.reduce((s, g) => s + g.conditions.length, 0);
+        // A conditional path runs only if some group is fully complete + true at
+        // runtime. If every group has an unfinished row, the path is dormant.
+        const isDormant =
+          !isFallback &&
+          !groups.some((g) => g.conditions.length > 0 && g.conditions.every(isConditionComplete));
 
         return (
           <div
@@ -122,10 +166,12 @@ export function BranchConditionEditor({
               onClick={() => setExpandedPath(expanded ? null : path.id)}
             >
               <span className="flex items-center gap-2">
-                <span className={cn(
-                  'grid h-5 w-5 place-items-center rounded text-[10px] font-bold',
-                  isFallback ? 'bg-muted text-muted-foreground' : 'bg-violet-100 text-violet-700',
-                )}>
+                <span
+                  className={cn(
+                    'grid h-5 w-5 place-items-center rounded text-[10px] font-bold',
+                    isFallback ? 'bg-muted text-muted-foreground' : 'bg-violet-100 text-violet-700',
+                  )}
+                >
                   {String(pi + 1)}
                 </span>
                 <input
@@ -136,8 +182,21 @@ export function BranchConditionEditor({
                 />
               </span>
               <span className="flex items-center gap-2 text-[10px] text-muted-foreground">
-                {isFallback ? 'else — always runs' : `${String(groups.length)} group${groups.length !== 1 ? 's' : ''}, ${String(totalConditions)} condition${totalConditions !== 1 ? 's' : ''}`}
-                <svg className={cn('h-3 w-3 transition-transform', expanded && 'rotate-180')} fill="none" viewBox="0 0 12 12" stroke="currentColor" strokeWidth="2">
+                {isDormant ? (
+                  <span className="rounded-full bg-amber-100 px-1.5 py-0.5 font-medium text-amber-700">
+                    incomplete — won&apos;t run
+                  </span>
+                ) : null}
+                {isFallback
+                  ? 'else — always runs'
+                  : `${String(groups.length)} group${groups.length !== 1 ? 's' : ''}, ${String(totalConditions)} condition${totalConditions !== 1 ? 's' : ''}`}
+                <svg
+                  className={cn('h-3 w-3 transition-transform', expanded && 'rotate-180')}
+                  fill="none"
+                  viewBox="0 0 12 12"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                >
                   <path strokeLinecap="round" d="M2 4l4 4 4-4" />
                 </svg>
               </span>
@@ -158,7 +217,7 @@ export function BranchConditionEditor({
                       </div>
                     ) : null}
 
-                    <div className="rounded-lg border border-border bg-muted/20 p-2 space-y-2">
+                    <div className="space-y-2.5 rounded-lg border border-border bg-muted/20 p-3">
                       <p className="text-[9px] font-bold uppercase tracking-widest text-muted-foreground/60">
                         Group {gi + 1} — all must match (AND)
                       </p>
@@ -170,21 +229,35 @@ export function BranchConditionEditor({
                           upstream={upstream}
                           samples={samples}
                           isFirst={ci === 0}
+                          incomplete={!isConditionComplete(cond)}
                           onChange={(next) => {
                             const newGroups = groups.map((g, gIdx) =>
                               gIdx === gi
-                                ? { ...g, conditions: g.conditions.map((c, j) => (j === ci ? next : c)) }
+                                ? {
+                                    ...g,
+                                    conditions: g.conditions.map((c, j) => (j === ci ? next : c)),
+                                  }
                                 : g,
                             );
-                            updatePath(path.id, (p) => ({ ...p, conditionGroups: newGroups, conditions: [] }));
+                            updatePath(path.id, (p) => ({
+                              ...p,
+                              conditionGroups: newGroups,
+                              conditions: [],
+                            }));
                           }}
                           onRemove={() => {
                             const newGroups = groups
                               .map((g, gIdx) =>
-                                gIdx === gi ? { ...g, conditions: g.conditions.filter((_, j) => j !== ci) } : g,
+                                gIdx === gi
+                                  ? { ...g, conditions: g.conditions.filter((_, j) => j !== ci) }
+                                  : g,
                               )
                               .filter((g) => g.conditions.length > 0 || groups.length === 1);
-                            updatePath(path.id, (p) => ({ ...p, conditionGroups: newGroups.length ? newGroups : [], conditions: [] }));
+                            updatePath(path.id, (p) => ({
+                              ...p,
+                              conditionGroups: newGroups.length ? newGroups : [],
+                              conditions: [],
+                            }));
                           }}
                         />
                       ))}
@@ -194,10 +267,20 @@ export function BranchConditionEditor({
                         onClick={() => {
                           const newGroups = groups.map((g, gIdx) =>
                             gIdx === gi
-                              ? { ...g, conditions: [...g.conditions, { value: '', operator: 'equals' as const, compareTo: '' }] }
+                              ? {
+                                  ...g,
+                                  conditions: [
+                                    ...g.conditions,
+                                    { value: '', operator: 'equals' as const, compareTo: '' },
+                                  ],
+                                }
                               : g,
                           );
-                          updatePath(path.id, (p) => ({ ...p, conditionGroups: newGroups, conditions: [] }));
+                          updatePath(path.id, (p) => ({
+                            ...p,
+                            conditionGroups: newGroups,
+                            conditions: [],
+                          }));
                         }}
                         className="text-[11px] font-medium text-violet-600 hover:text-violet-800"
                       >
@@ -211,8 +294,18 @@ export function BranchConditionEditor({
                 <button
                   type="button"
                   onClick={() => {
-                    const newGroups = [...groups, { id: randomId(), conditions: [{ value: '', operator: 'equals' as const, compareTo: '' }] }];
-                    updatePath(path.id, (p) => ({ ...p, conditionGroups: newGroups, conditions: [] }));
+                    const newGroups = [
+                      ...groups,
+                      {
+                        id: randomId(),
+                        conditions: [{ value: '', operator: 'equals' as const, compareTo: '' }],
+                      },
+                    ];
+                    updatePath(path.id, (p) => ({
+                      ...p,
+                      conditionGroups: newGroups,
+                      conditions: [],
+                    }));
                   }}
                   className="w-full rounded-lg border border-dashed border-violet-200 py-1.5 text-center text-[11px] font-medium text-violet-500 transition-colors hover:border-violet-400 hover:text-violet-700"
                 >
@@ -224,7 +317,10 @@ export function BranchConditionEditor({
                   <button
                     type="button"
                     onClick={() =>
-                      onChange({ ...branches, paths: branches.paths.filter((p) => p.id !== path.id) })
+                      onChange({
+                        ...branches,
+                        paths: branches.paths.filter((p) => p.id !== path.id),
+                      })
                     }
                     className="text-[11px] text-destructive/60 hover:text-destructive"
                   >
@@ -244,7 +340,9 @@ export function BranchConditionEditor({
           const newPath: BranchPathDraft = {
             id: randomId(),
             name: `Path ${String(branches.paths.length + 1)}`,
-            conditionGroups: [{ id: randomId(), conditions: [{ value: '', operator: 'equals', compareTo: '' }] }],
+            conditionGroups: [
+              { id: randomId(), conditions: [{ value: '', operator: 'equals', compareTo: '' }] },
+            ],
             conditions: [],
             nodes: [],
           };
@@ -265,6 +363,7 @@ function ConditionRow({
   upstream,
   samples,
   isFirst,
+  incomplete,
   onChange,
   onRemove,
 }: {
@@ -272,60 +371,29 @@ function ConditionRow({
   upstream: NodeDraft[];
   samples: Record<string, TestSample>;
   isFirst: boolean;
+  incomplete: boolean;
   onChange: (next: BranchConditionDraft) => void;
   onRemove: () => void;
 }) {
   const opMeta = OPERATORS.find((o) => o.value === condition.operator) ?? OPERATORS[0]!;
+  // A row the user has started (operator/value set) but not finished. A wholly
+  // untouched row stays quiet so we don't nag on a freshly-added condition.
+  const showIncompleteHint =
+    incomplete &&
+    (!isBlankField(condition.value) ||
+      (opMeta.needsCompareTo && !isBlankField(condition.compareTo)));
 
   return (
-    <div className="space-y-1.5">
-      {!isFirst ? (
-        <span className="text-[9px] font-bold uppercase tracking-widest text-muted-foreground/50">AND</span>
-      ) : null}
-      <div className="flex items-start gap-1.5">
-        {/* Value (left side — pick upstream data) */}
-        <div className="flex-1 min-w-0">
-          <ExpressionInput
-            value={typeof condition.value === 'string' ? condition.value : JSON.stringify(condition.value ?? '')}
-            onChange={(v) => onChange({ ...condition, value: v })}
-            upstream={upstream}
-            samples={samples}
-            placeholder="Field (use fx to pick)"
-          />
-        </div>
-
-        {/* Operator */}
-        <select
-          className="h-[34px] shrink-0 rounded-md border border-border bg-card px-1.5 text-[11px] text-foreground"
-          value={condition.operator}
-          onChange={(e) => onChange({ ...condition, operator: e.target.value as BranchConditionDraft['operator'] })}
-        >
-          {OPERATORS.map((op) => (
-            <option key={op.value} value={op.value}>{op.label}</option>
-          ))}
-        </select>
-
-        {/* Compare to (right side) */}
-        {opMeta.needsCompareTo ? (
-          <div className="flex-1 min-w-0">
-            <ExpressionInput
-              value={typeof condition.compareTo === 'string' ? condition.compareTo : JSON.stringify(condition.compareTo ?? '')}
-              onChange={(v) => onChange({ ...condition, compareTo: v })}
-              upstream={upstream}
-              samples={samples}
-              placeholder={opMeta.hint ?? 'Value'}
-            />
-            {opMeta.hint ? (
-              <p className="mt-0.5 text-[10px] text-muted-foreground/60">{opMeta.hint}</p>
-            ) : null}
-          </div>
-        ) : null}
-
-        {/* Remove */}
+    <div className={cn('space-y-1.5', !isFirst && 'mt-2 border-t border-border/60 pt-2.5')}>
+      {/* Header line: connector label + remove. Keeps all controls below full-width and aligned. */}
+      <div className="flex items-center justify-between">
+        <span className="text-[9px] font-bold uppercase tracking-widest text-muted-foreground/50">
+          {isFirst ? 'When' : 'And'}
+        </span>
         <button
           type="button"
           onClick={onRemove}
-          className="mt-0.5 grid h-[34px] w-6 shrink-0 place-items-center rounded text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+          className="grid size-5 shrink-0 place-items-center rounded text-muted-foreground/60 transition-colors hover:bg-destructive/10 hover:text-destructive"
           aria-label="Remove condition"
         >
           <svg viewBox="0 0 12 12" className="h-3 w-3" fill="currentColor">
@@ -333,6 +401,63 @@ function ConditionRow({
           </svg>
         </button>
       </div>
+
+      {/* Field (left operand) */}
+      <ExpressionInput
+        value={
+          typeof condition.value === 'string'
+            ? condition.value
+            : JSON.stringify(condition.value ?? '')
+        }
+        onChange={(v) => onChange({ ...condition, value: v })}
+        upstream={upstream}
+        samples={samples}
+        placeholder="Field — use fx to pick"
+      />
+
+      {/* Operator */}
+      <select
+        className="h-9 w-full rounded-md border border-border bg-card px-2 text-xs text-foreground transition-colors focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring/30"
+        value={condition.operator}
+        onChange={(e) =>
+          onChange({ ...condition, operator: e.target.value as BranchConditionDraft['operator'] })
+        }
+      >
+        {OPERATORS.map((op) => (
+          <option key={op.value} value={op.value}>
+            {op.label}
+          </option>
+        ))}
+      </select>
+
+      {/* Compare-to (right operand) — hidden for unary operators like "is empty" */}
+      {opMeta.needsCompareTo ? (
+        <div>
+          <ExpressionInput
+            value={
+              typeof condition.compareTo === 'string'
+                ? condition.compareTo
+                : JSON.stringify(condition.compareTo ?? '')
+            }
+            onChange={(v) => onChange({ ...condition, compareTo: v })}
+            upstream={upstream}
+            samples={samples}
+            placeholder="Value to compare against"
+          />
+          {opMeta.hint ? (
+            <p className="mt-1 text-[10px] text-muted-foreground/70">{opMeta.hint}</p>
+          ) : null}
+        </div>
+      ) : null}
+
+      {showIncompleteHint ? (
+        <p className="text-[10px] text-amber-600">
+          {isBlankField(condition.value)
+            ? 'Pick a field above'
+            : 'Enter a value to compare against'}{' '}
+          to activate this condition.
+        </p>
+      ) : null}
     </div>
   );
 }

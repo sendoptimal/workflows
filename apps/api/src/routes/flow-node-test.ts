@@ -85,9 +85,34 @@ export const flowNodeTestRoutes: FastifyPluginAsync = (app) => {
       );
       if (trigger) {
         let output: unknown = null;
-        // Zapier-style: pull a recent REAL record from the provider when the
+        // 1. Catch-hook style: prefer the most recent REAL payload captured from
+        // an actual inbound delivery to this flow's webhook (e.g. a test event
+        // sent from Strapi/Zapier). This is what makes "Test" show live data for
+        // webhook triggers that have no provider pull.
+        if (trigger.type === 'webhook') {
+          try {
+            const captured = await withTenantTx(async (tx) => {
+              const row = await tx.trigger.findFirst({
+                where: { flowId, type: 'webhook' },
+                orderBy: { updatedAt: 'desc' },
+                select: { id: true },
+              });
+              if (!row) return null;
+              const sample = await tx.triggerSample.findFirst({
+                where: { triggerId: row.id },
+                orderBy: { capturedAt: 'desc' },
+                select: { payload: true },
+              });
+              return sample?.payload ?? null;
+            });
+            if (captured != null) output = captured;
+          } catch {
+            // Fall through to provider pull / synthetic sample.
+          }
+        }
+        // 2. Zapier-style: pull a recent REAL record from the provider when the
         // trigger + a connection support it; fall back to a synthetic sample.
-        if (body.node.connectionId) {
+        if (output == null && body.node.connectionId) {
           try {
             const connection = await withTenantTx((tx) =>
               loadConnectionCredential(tx, app.oauth.kek, body.node.connectionId!),
@@ -103,10 +128,15 @@ export const flowNodeTestRoutes: FastifyPluginAsync = (app) => {
                 abortSignal: new AbortController().signal,
               }).fetch;
               const nodeInputs = (body.node.inputs ?? {}) as Record<string, unknown>;
-              if (trigger.type === 'webhook' && trigger.fetchSamples) {
+              // Prefer fetchSamples (real recent records) for any trigger that
+              // defines it — webhook OR polling. Polling triggers that bootstrap
+              // their cursor return nothing from poll() on the first call, so
+              // fetchSamples is the only way they surface real data here.
+              if ('fetchSamples' in trigger && trigger.fetchSamples) {
                 const samples = await trigger.fetchSamples({ connection, fetch, nodeInputs });
                 if (Array.isArray(samples) && samples.length > 0) output = samples[0];
-              } else if (trigger.type === 'polling') {
+              }
+              if (output == null && trigger.type === 'polling') {
                 const res = await trigger.poll({ connection, cursor: null, fetch, nodeInputs });
                 if (res.items.length > 0) output = res.items[0];
               }
@@ -148,6 +178,7 @@ export const flowNodeTestRoutes: FastifyPluginAsync = (app) => {
             inputs: r.inputs,
             outputs: r.outputs,
             run: r.run,
+            ...(r.retry ? { retry: r.retry } : {}),
           };
         },
       };
@@ -250,8 +281,10 @@ function sampleFromJsonSchema(schema: unknown): unknown {
   if (s.default !== undefined) return s.default;
   if (s.const !== undefined) return s.const;
   if (Array.isArray(s.enum) && s.enum.length > 0) return (s.enum as unknown[])[0];
-  if (Array.isArray(s.anyOf) && s.anyOf.length > 0) return sampleFromJsonSchema((s.anyOf as unknown[])[0]);
-  if (Array.isArray(s.oneOf) && s.oneOf.length > 0) return sampleFromJsonSchema((s.oneOf as unknown[])[0]);
+  if (Array.isArray(s.anyOf) && s.anyOf.length > 0)
+    return sampleFromJsonSchema((s.anyOf as unknown[])[0]);
+  if (Array.isArray(s.oneOf) && s.oneOf.length > 0)
+    return sampleFromJsonSchema((s.oneOf as unknown[])[0]);
 
   const type: unknown = Array.isArray(s.type) ? (s.type as unknown[])[0] : s.type;
   switch (type) {

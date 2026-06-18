@@ -121,6 +121,28 @@ export async function captureTriggerSample(
 }
 
 /**
+ * Read-only check: has (triggerId, dedupeKey) already been claimed?
+ *
+ * Used to short-circuit obvious duplicate deliveries BEFORE doing work. It is
+ * an optimization, not the correctness guard — the authoritative dedupe is the
+ * deterministic BullMQ jobId (= dedupeKey) plus the post-enqueue
+ * `claimDedupeKey`. Enqueue-first ordering means a crash between accepting a
+ * delivery and recording it re-delivers (and BullMQ collapses the duplicate)
+ * rather than marking the event seen but never running it.
+ */
+export async function isDedupeKeyClaimed(
+  tx: Tx,
+  triggerId: string,
+  dedupeKey: string,
+): Promise<boolean> {
+  const existing = await tx.triggerDedupe.findUnique({
+    where: { triggerId_dedupeKey: { triggerId, dedupeKey } },
+    select: { triggerId: true },
+  });
+  return existing !== null;
+}
+
+/**
  * Atomic `INSERT ... ON CONFLICT DO NOTHING` on (triggerId, dedupeKey).
  * Returns true if a row was inserted (= first delivery), false if it already
  * existed (= duplicate, caller should drop).
@@ -143,6 +165,92 @@ export async function claimDedupeKey(
     }
     throw err;
   }
+}
+
+// ─── Connection-scoped (shared) webhook endpoints ──────────────────────────
+
+export interface ConnectionWebhookRow {
+  id: string;
+  orgId: string;
+  connectionId: string;
+  env: 'test' | 'live';
+  packKey: string;
+  packVersion: string;
+  publicId: string;
+  hmacSecret: Buffer | null;
+}
+
+/** An active trigger reachable through a shared connection endpoint. */
+export interface FanoutTrigger {
+  id: string;
+  orgId: string;
+  projectId: string;
+  flowId: string;
+  packKey: string | null;
+  packVersion: string | null;
+  unitKey: string | null;
+  config: Record<string, unknown>;
+}
+
+export async function getConnectionWebhookByPublicId(
+  tx: Tx,
+  publicId: string,
+): Promise<ConnectionWebhookRow | null> {
+  const row = await tx.connectionWebhook.findUnique({
+    where: { publicId },
+    select: {
+      id: true,
+      orgId: true,
+      connectionId: true,
+      env: true,
+      packKey: true,
+      packVersion: true,
+      publicId: true,
+      hmacSecret: true,
+    },
+  });
+  if (!row) return null;
+  return {
+    id: row.id,
+    orgId: row.orgId,
+    connectionId: row.connectionId,
+    env: row.env === 'live' ? 'live' : 'test',
+    packKey: row.packKey,
+    packVersion: row.packVersion,
+    publicId: row.publicId,
+    hmacSecret: row.hmacSecret as Buffer | null,
+  };
+}
+
+/** All active webhook triggers reachable through a connection's shared endpoint. */
+export async function getActiveTriggersForConnection(
+  tx: Tx,
+  connectionId: string,
+  env: 'test' | 'live',
+): Promise<FanoutTrigger[]> {
+  const rows = await tx.trigger.findMany({
+    where: { connectionId, env, type: 'webhook', status: 'active' },
+    select: {
+      id: true,
+      orgId: true,
+      projectId: true,
+      flowId: true,
+      packKey: true,
+      packVersion: true,
+      unitKey: true,
+      config: true,
+    },
+  });
+  return rows.map((r) => ({
+    id: r.id,
+    orgId: r.orgId,
+    projectId: r.projectId,
+    flowId: r.flowId,
+    packKey: r.packKey,
+    packVersion: r.packVersion,
+    unitKey: r.unitKey,
+    config: (r.config ?? {}) as Record<string, unknown>,
+  }));
 }
 
 export async function resolveLiveDeployment(

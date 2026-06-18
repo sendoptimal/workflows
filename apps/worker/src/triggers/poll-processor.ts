@@ -17,14 +17,23 @@
  * to prevent unbounded table growth.
  */
 import { randomUUID } from 'node:crypto';
+import { Queue, type ConnectionOptions } from 'bullmq';
 import type { PrismaClient } from '@ncb/db';
 import type { ConnectionLoader } from '@ncb/engine';
-import type { PollingTriggerDefinition } from '@ncb/sdk';
-import { type RunJobData } from '@ncb/engine/bullmq';
+import type { PollingTriggerDefinition, SafeFetch } from '@ncb/sdk';
+import { TRIGGER_JOB_OPTIONS, type RunJobData } from '@ncb/engine/bullmq';
 import { FlowGraphSchema } from '@ncb/engine';
 import type { RunEnqueuer, TriggerStore } from './index.js';
 
 export const POLL_QUEUE_NAME = 'ncb.polls';
+
+/** Poll-dispatch queue with retry + bounded retention (shared fan-out opts). */
+export function createPollQueue(connection: ConnectionOptions): Queue<PollJobData> {
+  return new Queue<PollJobData>(POLL_QUEUE_NAME, {
+    connection,
+    defaultJobOptions: TRIGGER_JOB_OPTIONS,
+  });
+}
 
 export interface PollJobData {
   triggerId: string;
@@ -35,6 +44,16 @@ export interface PollJobData {
 /** Prune dedupe rows older than this to keep the table bounded. */
 const DEDUPE_TTL_DAYS = 30;
 
+/** True for a Prisma unique-constraint violation (P2002). */
+function isUniqueViolation(err: unknown): boolean {
+  return (
+    typeof err === 'object' &&
+    err !== null &&
+    'code' in err &&
+    (err as { code?: unknown }).code === 'P2002'
+  );
+}
+
 export interface PollDeps {
   store: TriggerStore;
   registry: {
@@ -44,7 +63,7 @@ export interface PollDeps {
   runs: RunEnqueuer;
   db: PrismaClient;
   /** Build a SafeFetch for the poll context. */
-  buildFetch: () => import('@ncb/sdk').SafeFetch;
+  buildFetch: () => SafeFetch;
   runId?: () => string;
   log?: (msg: string, meta?: Record<string, unknown>) => void;
 }
@@ -60,10 +79,7 @@ export type PollOutcome =
   | { kind: 'poll_error'; detail: string }
   | { kind: 'ok'; newItems: number; cursor: string | null };
 
-export async function processPollJob(
-  data: PollJobData,
-  deps: PollDeps,
-): Promise<PollOutcome> {
+export async function processPollJob(data: PollJobData, deps: PollDeps): Promise<PollOutcome> {
   const log = deps.log ?? ((msg) => console.warn(`[poller] ${msg}`));
 
   // 1. Load trigger record
@@ -85,14 +101,28 @@ export async function processPollJob(
     return { kind: 'connection_error', detail: err instanceof Error ? err.message : String(err) };
   }
 
-  // 4. Read last cursor
+  // 4. Resolve the deployed flow once. We need it BEFORE polling so the
+  //    trigger node's configured inputs (filters like Gmail label/query/from)
+  //    can be passed to poll() — mirroring how the webhook ingress (hooks.ts)
+  //    sources nodeInputs from the start node. We also reuse the parsed graph
+  //    to enqueue runs below, avoiding a second deployment lookup.
+  const dep = await deps.store.resolveDeployment(trigger.flowId, trigger.env);
+  if (!dep) return { kind: 'no_deployment' };
+  const parsed = FlowGraphSchema.safeParse(dep.graph);
+  if (!parsed.success) return { kind: 'bad_graph', detail: parsed.error.message };
+  const startNode = parsed.data.nodes.find((n) => n.id === parsed.data.startNodeId) as
+    | { inputs?: Record<string, unknown> }
+    | undefined;
+  const nodeInputs = startNode?.inputs ?? {};
+
+  // 5. Read last cursor
   const cursorRow = await deps.db.triggerCursor.findUnique({
     where: { triggerId: data.triggerId },
     select: { cursor: true },
   });
   const cursor = cursorRow?.cursor ?? null;
 
-  // 5. Call poll()
+  // 6. Call poll() with the trigger's configured inputs.
   let items: unknown[];
   let nextCursor: string | null;
   try {
@@ -100,7 +130,7 @@ export async function processPollJob(
       connection,
       cursor,
       fetch: deps.buildFetch(),
-      nodeInputs: {},  // polling triggers don't have per-node inputs in the worker yet
+      nodeInputs,
     });
     items = result.items;
     nextCursor = result.nextCursor;
@@ -119,13 +149,7 @@ export async function processPollJob(
     return { kind: 'ok', newItems: 0, cursor: nextCursor };
   }
 
-  // 6. Load deployment once (same for all items)
-  const dep = await deps.store.resolveDeployment(trigger.flowId, trigger.env);
-  if (!dep) return { kind: 'no_deployment' };
-  const parsed = FlowGraphSchema.safeParse(dep.graph);
-  if (!parsed.success) return { kind: 'bad_graph', detail: parsed.error.message };
-
-  // 7. Deduplicate and enqueue
+  // 7. Deduplicate and enqueue (graph already resolved + parsed in step 4)
   let newItems = 0;
   for (const item of items) {
     const key = triggerDef.dedupeKey(item);
@@ -134,21 +158,39 @@ export async function processPollJob(
     });
     if (existing) continue;
 
-    // Insert dedupe row
-    await deps.db.triggerDedupe.create({
-      data: { triggerId: data.triggerId, dedupeKey: key, orgId: trigger.orgId },
-    });
-
-    // Enqueue run
+    // Enqueue the run BEFORE writing the dedupe row. If the process dies
+    // between the two, the item is re-fetched next poll and re-enqueued rather
+    // than being marked "seen" yet never run (a silent lost event). The run
+    // jobId is derived from (trigger, dedupeKey) so a re-enqueue of the same
+    // item is a BullMQ no-op — at-least-once delivery without duplicate runs.
     const runId = deps.runId ? deps.runId() : randomUUID();
     const payload: RunJobData = {
       runId,
       orgId: trigger.orgId,
+      // Same as the schedule path: carry the full run context so poll-fired
+      // runs persist their event history instead of falling back to in-memory.
+      projectId: trigger.projectId,
+      flowId: trigger.flowId,
+      flowVersionId: dep.flowVersionId,
+      triggerId: trigger.id,
+      env: trigger.env,
       graph: parsed.data,
       triggerInput: item,
       mode: trigger.env === 'live' ? 'live' : 'test',
     };
-    await deps.runs.add('run.execute', payload, { jobId: runId });
+    await deps.runs.add('run.execute', payload, { jobId: `${data.triggerId}:${key}` });
+
+    // Mark the item seen. A concurrent poll for the same trigger may race us to
+    // the same key; treat the unique-constraint violation as "already handled"
+    // instead of throwing and aborting the whole poll (which would strand the
+    // cursor and re-process every item on the next cycle).
+    try {
+      await deps.db.triggerDedupe.create({
+        data: { triggerId: data.triggerId, dedupeKey: key, orgId: trigger.orgId },
+      });
+    } catch (err) {
+      if (!isUniqueViolation(err)) throw err;
+    }
     newItems += 1;
     log(`enqueued run ${runId} for trigger ${data.triggerId}`, { dedupeKey: key });
   }

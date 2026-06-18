@@ -4,7 +4,7 @@ import { executeStep, type UnitResolver } from './executor.js';
 import type { FlowGraph, FlowNode } from './graph.js';
 import { indexNodes } from './graph.js';
 import { resolveExpressions, type StepOutputs } from './resolver.js';
-import { selectMatchingPaths } from './branch-eval.js';
+import { selectMatchingPaths, evaluateFilter } from './branch-eval.js';
 
 /**
  * Loads a decrypted connection credential by id. Provided by the host
@@ -27,13 +27,17 @@ export interface RunFlowArgs {
   kv?: KvStore;
   /** Test seam: simulate delay between retry attempts without real wall-clock. */
   sleepFn?: (ms: number) => Promise<void>;
+  /** Hard per-step backstop forwarded to executeStep. Default applied there. */
+  stepTimeoutMs?: number;
 }
 
 export interface RunFlowResult {
-  status: 'succeeded' | 'failed';
+  status: 'succeeded' | 'failed' | 'filtered';
   failedNodeId: string | null;
   errorCode: string | null;
   errorMessage: string | null;
+  /** Filter node that stopped the run (only set when status === 'filtered'). */
+  filteredNodeId?: string | null;
 }
 
 const defaultSleep = (ms: number): Promise<void> =>
@@ -79,9 +83,12 @@ export async function runFlow(args: RunFlowArgs): Promise<RunFlowResult> {
     kv: args.kv,
     abortSignal,
     sleep,
+    stepTimeoutMs: args.stepTimeoutMs,
   });
 
-  if (result.status === 'failed') return result;
+  // A non-succeeded terminal (failed or filtered) already emitted its own
+  // run-level event inside walkChain — don't also mark the run completed.
+  if (result.status !== 'succeeded') return result;
 
   await args.events.append({
     runId: args.runId,
@@ -108,19 +115,43 @@ interface WalkContext {
   kv?: KvStore;
   abortSignal: AbortSignal;
   sleep: (ms: number) => Promise<void>;
+  stepTimeoutMs?: number;
 }
 
 /**
  * Walk a linear chain of nodes starting from `startId`, following `next`
  * pointers. Handles branching recursively when a node has `branches`.
  */
-async function walkChain(
-  startId: string | undefined,
-  ctx: WalkContext,
-): Promise<RunFlowResult> {
+async function walkChain(startId: string | undefined, ctx: WalkContext): Promise<RunFlowResult> {
   let cursor: string | undefined = startId;
+  // Cycle guard, scoped to THIS linear `next` spine. Loops and branch
+  // sub-chains recurse via their own walkChain calls (each gets a fresh
+  // `visited`), so this only trips on a genuine `next`-pointer cycle
+  // (A.next→B, B.next→A) — which would otherwise spin forever, flooding the
+  // event store and pinning the worker slot. Loop iteration count is bounded
+  // separately by `loop.maxIterations`.
+  const visited = new Set<string>();
 
   while (cursor !== undefined) {
+    if (visited.has(cursor)) {
+      const msg = `cycle detected: node "${cursor}" revisited via next pointers`;
+      await ctx.events.append({
+        runId: ctx.runId,
+        orgId: ctx.orgId,
+        nodeId: null,
+        attempt: null,
+        type: 'run.failed',
+        payload: { errorCode: 'engine.cycle_detected', errorMessage: msg, nodeId: cursor },
+      });
+      return {
+        status: 'failed',
+        failedNodeId: cursor,
+        errorCode: 'engine.cycle_detected',
+        errorMessage: msg,
+      };
+    }
+    visited.add(cursor);
+
     const node = ctx.nodes.get(cursor);
     if (!node) {
       const msg = `unknown node id "${cursor}"`;
@@ -132,7 +163,12 @@ async function walkChain(
         type: 'run.failed',
         payload: { errorCode: 'engine.unknown_node', errorMessage: msg },
       });
-      return { status: 'failed', failedNodeId: null, errorCode: 'engine.unknown_node', errorMessage: msg };
+      return {
+        status: 'failed',
+        failedNodeId: null,
+        errorCode: 'engine.unknown_node',
+        errorMessage: msg,
+      };
     }
 
     // --- Skip trigger nodes: their output is the trigger payload ---
@@ -148,12 +184,16 @@ async function walkChain(
       });
       // Handle branches on trigger node (unlikely but consistent)
       if (node.branches) {
-        const matched = selectMatchingPaths(node.branches.paths, node.branches.executionType, ctx.stepOutputs);
+        const matched = selectMatchingPaths(
+          node.branches.paths,
+          node.branches.executionType,
+          ctx.stepOutputs,
+        );
         for (const branch of matched) {
           const firstChild = branch.nodes[0];
           if (firstChild) {
             const branchResult = await walkChain(firstChild.id, ctx);
-            if (branchResult.status === 'failed') return branchResult;
+            if (branchResult.status !== 'succeeded') return branchResult;
           }
         }
       }
@@ -161,10 +201,45 @@ async function walkChain(
       continue;
     }
 
+    // --- Filter gate: "only continue if…" ---
+    // Evaluated before the node runs, against every upstream step's output.
+    // A non-match stops the run cleanly (filtered, not failed) — no error, no
+    // retry, nothing downstream runs. Generic across all units.
+    if (node.filter) {
+      const passed = evaluateFilter(node.filter, ctx.stepOutputs);
+      if (!passed) {
+        const reason = 'filter conditions not met';
+        await ctx.events.append({
+          runId: ctx.runId,
+          orgId: ctx.orgId,
+          nodeId: null,
+          attempt: null,
+          type: 'run.filtered',
+          payload: { nodeId: node.id, reason },
+        });
+        return {
+          status: 'filtered',
+          failedNodeId: null,
+          errorCode: null,
+          errorMessage: null,
+          filteredNodeId: node.id,
+        };
+      }
+    }
+
     // --- Execute the node itself ---
     const resolvedInput = resolveExpressions(node.inputs, ctx.stepOutputs);
-    const maxAttempts = node.retry?.maxAttempts ?? 1;
-    const backoffMs = node.retry?.backoffMs ?? 0;
+    // Retry policy: flow-author override on the node wins, else the unit's own
+    // declared default, else the platform default of a single attempt. Resolving
+    // the unit may throw (unit-not-found) — let executeStep surface that cleanly.
+    let unitRetry: { maxAttempts: number; backoffMs?: number } | undefined;
+    try {
+      unitRetry = ctx.resolver.resolve(node).retry;
+    } catch {
+      unitRetry = undefined;
+    }
+    const maxAttempts = node.retry?.maxAttempts ?? unitRetry?.maxAttempts ?? 1;
+    const backoffMs = node.retry?.backoffMs ?? unitRetry?.backoffMs ?? 0;
     let attempt = 0;
     let authRetried = false;
     let lastErrorCode = 'engine.unknown';
@@ -175,7 +250,7 @@ async function walkChain(
     let connection: unknown;
     if (node.connectionId && ctx.connectionLoader) {
       try {
-        connection = await ctx.connectionLoader(node.connectionId) ?? undefined;
+        connection = (await ctx.connectionLoader(node.connectionId)) ?? undefined;
       } catch (err) {
         const msg = `failed to load connection ${node.connectionId}: ${err instanceof Error ? err.message : String(err)}`;
         await ctx.events.append({
@@ -192,9 +267,18 @@ async function walkChain(
           nodeId: null,
           attempt: null,
           type: 'run.failed',
-          payload: { errorCode: 'engine.connection_load_failed', errorMessage: msg, nodeId: node.id },
+          payload: {
+            errorCode: 'engine.connection_load_failed',
+            errorMessage: msg,
+            nodeId: node.id,
+          },
         });
-        return { status: 'failed', failedNodeId: node.id, errorCode: 'engine.connection_load_failed', errorMessage: msg };
+        return {
+          status: 'failed',
+          failedNodeId: node.id,
+          errorCode: 'engine.connection_load_failed',
+          errorMessage: msg,
+        };
       }
     }
 
@@ -212,6 +296,7 @@ async function walkChain(
         abortSignal: ctx.abortSignal,
         connection,
         kv: ctx.kv,
+        timeoutMs: ctx.stepTimeoutMs,
       });
       if (outcome.kind === 'succeeded') {
         ctx.stepOutputs[node.id] = outcome.output;
@@ -233,10 +318,15 @@ async function walkChain(
           nodeId: node.id,
           attempt,
           type: 'step.retried',
-          payload: { fromAttempt: attempt, toAttempt: attempt + 1, errorCode: outcome.errorCode, reason: 'auth_refresh' },
+          payload: {
+            fromAttempt: attempt,
+            toAttempt: attempt + 1,
+            errorCode: outcome.errorCode,
+            reason: 'auth_refresh',
+          },
         });
         try {
-          connection = await ctx.connectionLoader(node.connectionId) ?? undefined;
+          connection = (await ctx.connectionLoader(node.connectionId)) ?? undefined;
         } catch {
           // Refresh failed — fall through to normal failure handling
         }
@@ -250,7 +340,10 @@ async function walkChain(
       if (
         outcome.errorCode === 'engine.unit_not_found' ||
         outcome.errorCode === 'engine.input_invalid' ||
-        outcome.errorCode === 'engine.output_invalid'
+        outcome.errorCode === 'engine.output_invalid' ||
+        // Abort is a cancellation, not a transient error — the signal stays
+        // aborted, so retrying would just immediately re-abort. Stop now.
+        outcome.errorCode === 'engine.aborted'
       ) {
         break;
       }
@@ -268,15 +361,45 @@ async function walkChain(
     }
 
     if (!succeeded) {
-      await ctx.events.append({
-        runId: ctx.runId,
-        orgId: ctx.orgId,
-        nodeId: null,
-        attempt: null,
-        type: 'run.failed',
-        payload: { errorCode: lastErrorCode, errorMessage: lastErrorMessage, nodeId: node.id },
-      });
-      return { status: 'failed', failedNodeId: node.id, errorCode: lastErrorCode, errorMessage: lastErrorMessage };
+      // onError: 'continue' — don't halt the run. Record the failure as this
+      // step's output (an error envelope) so a downstream router can branch on
+      // success vs failure, then proceed to next/branches. The step.failed
+      // events were already emitted per attempt for observability.
+      if (node.onError === 'continue') {
+        ctx.stepOutputs[node.id] = {
+          ok: false,
+          error: { code: lastErrorCode, message: lastErrorMessage },
+        };
+        await ctx.events.append({
+          runId: ctx.runId,
+          orgId: ctx.orgId,
+          nodeId: node.id,
+          attempt,
+          type: 'step.failed',
+          payload: { errorCode: lastErrorCode, errorMessage: lastErrorMessage, continued: true },
+        });
+      } else {
+        await ctx.events.append({
+          runId: ctx.runId,
+          orgId: ctx.orgId,
+          nodeId: null,
+          attempt: null,
+          type: 'run.failed',
+          payload: { errorCode: lastErrorCode, errorMessage: lastErrorMessage, nodeId: node.id },
+        });
+        return {
+          status: 'failed',
+          failedNodeId: node.id,
+          errorCode: lastErrorCode,
+          errorMessage: lastErrorMessage,
+        };
+      }
+    }
+
+    // --- Handle loop (for-each over an array) ---
+    if (node.loop) {
+      const loopResult = await runLoop(node, ctx);
+      if (loopResult.status !== 'succeeded') return loopResult;
     }
 
     // --- Handle branches (router) ---
@@ -291,7 +414,7 @@ async function walkChain(
         if (path.nodes.length > 0) {
           const firstNodeId = path.nodes[0]!.id;
           const branchResult = await walkChain(firstNodeId, ctx);
-          if (branchResult.status === 'failed') return branchResult;
+          if (branchResult.status !== 'succeeded') return branchResult;
         }
       }
     }
@@ -299,5 +422,66 @@ async function walkChain(
     cursor = node.next;
   }
 
+  return { status: 'succeeded', failedNodeId: null, errorCode: null, errorMessage: null };
+}
+
+/**
+ * Run a node's loop: resolve `items` to an array and execute the inline
+ * sub-chain once per item. Each iteration overwrites the loop node's output
+ * with `{ item, index, count, isFirst, isLast }` so sub-chain nodes can
+ * reference `{{ steps.<loopId>.output.item }}`. After the loop the node's
+ * output becomes `{ count, completed: true }`.
+ *
+ * A failed or filtered iteration propagates up and stops the whole run, exactly
+ * like a branch sub-chain.
+ */
+async function runLoop(node: FlowNode, ctx: WalkContext): Promise<RunFlowResult> {
+  const loop = node.loop!;
+  const itemsRaw = resolveExpressions(loop.items, ctx.stepOutputs);
+
+  // null/undefined → zero iterations (nothing to do, not an error). A non-array,
+  // non-nullish value is a genuine misconfiguration — fail loudly.
+  let items: unknown[];
+  if (itemsRaw === null || itemsRaw === undefined) {
+    items = [];
+  } else if (Array.isArray(itemsRaw)) {
+    items = itemsRaw;
+  } else {
+    const msg = `loop node "${node.id}" expected an array for items, got ${typeof itemsRaw}`;
+    await ctx.events.append({
+      runId: ctx.runId,
+      orgId: ctx.orgId,
+      nodeId: null,
+      attempt: null,
+      type: 'run.failed',
+      payload: { errorCode: 'engine.loop_invalid_items', errorMessage: msg, nodeId: node.id },
+    });
+    return {
+      status: 'failed',
+      failedNodeId: node.id,
+      errorCode: 'engine.loop_invalid_items',
+      errorMessage: msg,
+    };
+  }
+
+  const count = Math.min(items.length, loop.maxIterations);
+  const firstChild = loop.nodes[0];
+
+  for (let i = 0; i < count; i++) {
+    ctx.stepOutputs[node.id] = {
+      item: items[i],
+      index: i,
+      count,
+      isFirst: i === 0,
+      isLast: i === count - 1,
+    };
+    if (firstChild) {
+      const iter = await walkChain(firstChild.id, ctx);
+      if (iter.status !== 'succeeded') return iter;
+    }
+  }
+
+  // Replace the per-item output with a summary for any downstream step.
+  ctx.stepOutputs[node.id] = { count, completed: true };
   return { status: 'succeeded', failedNodeId: null, errorCode: null, errorMessage: null };
 }

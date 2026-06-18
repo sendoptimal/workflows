@@ -1,15 +1,106 @@
-# GitHub Actions deploy workflow (Phase 5).
-# Uses OIDC federation — no long-lived AWS keys.
-# Builds + pushes ECR images and applies Terraform on main.
-# Phase 0: placeholder. Wire up in Phase 5 when ECS task defs are ready.
+# Build + push the api/worker images and redeploy.
+#
+# Auth is keyless via GitHub OIDC → the AWS role created in
+# infra/terraform/environments/shared (output: github_deploy_role_arn).
+#
+# Required GitHub secrets (per Environment: "prod" and "dev"):
+#   AWS_DEPLOY_ROLE_ARN  — the OIDC deploy role ARN
+#   DATABASE_URL         — Neon connection string for that environment
+#
+# prod deploys automatically on push to main; dev is manual (workflow_dispatch).
 
 name: Deploy
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/**'
+      - 'packages/**'
+      - 'contracts/**'
+      - 'Dockerfile'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/deploy.yml'
   workflow_dispatch:
+    inputs:
+      environment:
+        description: Target environment
+        type: choice
+        options: [prod, dev]
+        default: prod
+
+permissions:
+  id-token: write # required for OIDC
+  contents: read
+
+env:
+  AWS_REGION: us-east-1
+  PROJECT: wishflow
 
 jobs:
-  noop:
+  deploy:
     runs-on: ubuntu-latest
+    environment: ${{ github.event.inputs.environment || 'prod' }}
     steps:
-      - run: echo "Deploy workflow not configured yet (Phase 5)."
+      - uses: actions/checkout@v4
+
+      - name: Resolve environment + tags
+        run: |
+          ENV="${{ github.event.inputs.environment || 'prod' }}"
+          echo "ENVIRONMENT=$ENV" >> "$GITHUB_ENV"
+          echo "SHA_TAG=$ENV-$(git rev-parse --short HEAD)" >> "$GITHUB_ENV"
+          echo "CHANNEL_TAG=$ENV" >> "$GITHUB_ENV"
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - uses: aws-actions/amazon-ecr-login@v2
+        id: ecr
+
+      - name: Build & push images
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: |
+          set -euo pipefail
+          for target in api worker; do
+            repo="$REGISTRY/$PROJECT-$target"
+            docker build --target "$target" \
+              -t "$repo:$CHANNEL_TAG" \
+              -t "$repo:$SHA_TAG" \
+              .
+            docker push "$repo:$CHANNEL_TAG"
+            docker push "$repo:$SHA_TAG"
+          done
+
+      # Run migrations BEFORE redeploying so new code meets the new schema.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Run database migrations
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          corepack enable
+          pnpm install --frozen-lockfile --filter "@ncb/db..."
+          pnpm --filter @ncb/db exec prisma migrate deploy
+
+      - name: Redeploy (prod = ECS rolling, dev = ASG instance refresh)
+        run: |
+          set -euo pipefail
+          if [ "$ENVIRONMENT" = "prod" ]; then
+            cluster="$PROJECT-prod"
+            for svc in api worker-runs worker-triggers worker-poller worker-maintenance; do
+              aws ecs update-service \
+                --cluster "$cluster" \
+                --service "$PROJECT-prod-$svc" \
+                --force-new-deployment >/dev/null
+              echo "redeployed $PROJECT-prod-$svc"
+            done
+          else
+            aws autoscaling start-instance-refresh \
+              --auto-scaling-group-name "$PROJECT-dev" \
+              --preferences '{"MinHealthyPercentage":0}' >/dev/null
+            echo "started instance refresh for $PROJECT-dev"
+          fi

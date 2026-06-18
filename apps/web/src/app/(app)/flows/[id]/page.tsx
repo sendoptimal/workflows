@@ -17,10 +17,13 @@ import { StepInspectorDrawer } from '../../../../components/flow/StepInspectorDr
 import { RunResultsPanel } from '../../../../components/flow/RunResultsPanel';
 import { RunHistoryPanel } from '../../../../components/flow/RunHistoryPanel';
 import type {
+  BranchConditionDraft,
+  ConditionGroupDraft,
   FlowResponse,
   FlowVersion,
   InlineRunResponse,
   NodeDraft,
+  RetryPolicyDraft,
   SerializedGraphNode,
   TestSample,
   TestStatus,
@@ -45,12 +48,14 @@ export default function FlowEditorPage() {
   const [hydrated, setHydrated] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [statuses, setStatuses] = useState<Record<string, TestStatus>>({});
-  const [picker, setPicker] = useState<
-    { mode: 'trigger' | 'action'; insertAt: number } | null
-  >(null);
-  const [branchInsert, setBranchInsert] = useState<
-    { routerNodeId: string; branchId: string; index: number } | null
-  >(null);
+  const [picker, setPicker] = useState<{ mode: 'trigger' | 'action'; insertAt: number } | null>(
+    null,
+  );
+  const [branchInsert, setBranchInsert] = useState<{
+    routerNodeId: string;
+    branchId: string;
+    index: number;
+  } | null>(null);
   const [runResult, setRunResult] = useState<InlineRunResponse | null>(null);
   const [replaceNodeId, setReplaceNodeId] = useState<string | null>(null);
 
@@ -59,15 +64,19 @@ export default function FlowEditorPage() {
     queryFn: () => api<FlowResponse>(`/api/flows/${flowId}`),
   });
 
-  // Hydrate nodes from the latest version graph on first load
-  if (flowQuery.data && !hydrated) {
+  // Hydrate nodes from the latest version graph on first load. Done in an effect
+  // (not the render body) so we never call setState during render, and it runs
+  // exactly once — `hydrated` latches true so a later flow refetch (e.g. the
+  // autosave success invalidation) can't re-apply the server graph over the
+  // user's in-progress edits.
+  useEffect(() => {
+    if (!flowQuery.data || hydrated) return;
     const latest = flowQuery.data.versions[0];
     if (latest?.graph) {
-      const ordered = orderNodes(latest.graph.startNodeId, latest.graph.nodes);
-      setNodes(ordered);
+      setNodes(orderNodes(latest.graph.startNodeId, latest.graph.nodes));
     }
     setHydrated(true);
-  }
+  }, [flowQuery.data, hydrated]);
 
   const samplesQuery = useQuery({
     queryKey: ['flow-samples', flowId],
@@ -87,6 +96,13 @@ export default function FlowEditorPage() {
     },
   });
 
+  // Drop a saved test sample server-side. Used when a node's unit is swapped
+  // (the old sample belongs to a different app and must not resurface on reload).
+  const deleteSample = useMutation({
+    mutationFn: (nodeId: string) =>
+      api<{ ok: true }>(`/api/flows/${flowId}/test-samples/${nodeId}`, { method: 'DELETE' }),
+  });
+
   const [autoSaveState, setAutoSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
@@ -101,6 +117,9 @@ export default function FlowEditorPage() {
     },
   });
   const autoSaveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Set when the debounce fires while a save is in flight; drained in saveVersion's
+  // onSettled to run exactly one trailing save with the latest nodes.
+  const resaveQueued = useRef(false);
 
   const saveVersion = useMutation({
     mutationFn: () => {
@@ -116,7 +135,9 @@ export default function FlowEditorPage() {
     },
     onSuccess: () => {
       setAutoSaveState('saved');
-      setTimeout(() => { setAutoSaveState('idle'); }, 2000);
+      setTimeout(() => {
+        setAutoSaveState('idle');
+      }, 2000);
       void queryClient.invalidateQueries({ queryKey: ['flow', flowId] });
     },
     onError: (err) => {
@@ -124,14 +145,30 @@ export default function FlowEditorPage() {
       const msg = err instanceof Error ? err.message : 'Failed';
       toastError(msg);
     },
+    onSettled: () => {
+      // A save finished. If edits arrived while it was in flight, run exactly one
+      // more save now — capturing the latest `nodes` — so we never have two POSTs
+      // racing (whose responses could land out of order and persist stale graph).
+      if (resaveQueued.current) {
+        resaveQueued.current = false;
+        setAutoSaveState('saving');
+        saveVersion.mutate();
+      }
+    },
   });
 
-  // Auto-save the draft 1.5 s after the last node change.
-  // Skips the initial hydration load.
+  // Auto-save the draft 1.5 s after the last node change. Skips the initial
+  // hydration load. Saves are serialized: if one is already in flight when the
+  // debounce fires, we queue a single follow-up (see onSettled) instead of
+  // starting a second concurrent save.
   useEffect(() => {
     if (!hydrated || nodes.length === 0) return;
     if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
     autoSaveTimer.current = setTimeout(() => {
+      if (saveVersion.isPending) {
+        resaveQueued.current = true;
+        return;
+      }
       setAutoSaveState('saving');
       saveVersion.mutate();
     }, 1500);
@@ -157,10 +194,12 @@ export default function FlowEditorPage() {
       // Paint the rail from the real per-step projection.
       const next: Record<string, TestStatus> = {};
       for (const step of res.steps) {
-        next[step.nodeId] = step.status === 'succeeded' ? 'success' : step.status === 'failed' ? 'error' : 'untested';
+        next[step.nodeId] =
+          step.status === 'succeeded' ? 'success' : step.status === 'failed' ? 'error' : 'untested';
       }
       setStatuses(next);
-      if (res.run.status === 'succeeded') success(`Run succeeded · ${res.steps.length} step${res.steps.length === 1 ? '' : 's'}`);
+      if (res.run.status === 'succeeded')
+        success(`Run succeeded · ${res.steps.length} step${res.steps.length === 1 ? '' : 's'}`);
       else toastError(res.run.errorMessage ?? 'Run failed');
     },
     onError: (err) => {
@@ -185,7 +224,9 @@ export default function FlowEditorPage() {
       if (wh?.status === 'ok') {
         success(`Published v${res.version.version} · webhook active`);
       } else if (wh?.status === 'error') {
-        toastError(`Published v${res.version.version} but webhook failed: ${wh.message ?? 'unknown'}`);
+        toastError(
+          `Published v${res.version.version} but webhook failed: ${wh.message ?? 'unknown'}`,
+        );
       } else {
         success(`Published v${res.version.version}`);
       }
@@ -278,7 +319,12 @@ export default function FlowEditorPage() {
     setPicker(null);
   }
 
-  /** Swap a node's unit (app/event change) in place, resetting inputs + connection. */
+  /**
+   * Swap a node's unit (app/event change) in place. Everything derived from the
+   * old unit is reset so nothing leaks across the swap: inputs, connection, the
+   * per-step retry/error overrides (tuned to the old unit), any router branches,
+   * the test status, and the saved test sample (local cache + server).
+   */
   function replaceUnitById(nodeId: string, u: UnitMeta) {
     const old = findNodeById(nodes, nodeId);
     if (!old) return;
@@ -294,6 +340,9 @@ export default function FlowEditorPage() {
       description: u.description,
       inputs: {},
       connectionId: undefined,
+      retry: undefined,
+      onError: undefined,
+      branches: undefined,
     };
     setNodes((prev) => prev.map((n) => updateNodeRecursive(n, next)));
     setStatuses((prev) => {
@@ -302,6 +351,15 @@ export default function FlowEditorPage() {
       delete copy[nodeId];
       return copy;
     });
+    // Purge the saved test sample — it described the old unit's output. Clear
+    // the cache immediately (so the inspector/test panel don't show stale data)
+    // and delete it server-side so it doesn't come back on the next reload.
+    queryClient.setQueryData<SamplesResponse>(['flow-samples', flowId], (cur) => {
+      if (!cur?.samples[nodeId]) return cur;
+      const { [nodeId]: _drop, ...rest } = cur.samples;
+      return { samples: rest };
+    });
+    if (samples[nodeId]) deleteSample.mutate(nodeId);
   }
 
   function addBranchToNode(routerNodeId: string) {
@@ -358,7 +416,10 @@ export default function FlowEditorPage() {
     <div className="flex h-full flex-col bg-background">
       <header className="flex items-center justify-between border-b border-border bg-card px-6 py-3">
         <div className="flex min-w-0 items-center gap-3 text-sm">
-          <Link href="/dashboard" className="text-muted-foreground transition-colors hover:text-foreground">
+          <Link
+            href="/dashboard"
+            className="text-muted-foreground transition-colors hover:text-foreground"
+          >
             Flows
           </Link>
           <span className="text-muted-foreground/40">/</span>
@@ -370,11 +431,13 @@ export default function FlowEditorPage() {
         </div>
         <div className="flex items-center gap-2">
           {/* Auto-save status */}
-          <span className={cn(
-            'text-xs transition-opacity',
-            autoSaveState === 'idle' ? 'opacity-0' : 'opacity-100',
-            autoSaveState === 'saving' ? 'text-muted-foreground' : 'text-success',
-          )}>
+          <span
+            className={cn(
+              'text-xs transition-opacity',
+              autoSaveState === 'idle' ? 'opacity-0' : 'opacity-100',
+              autoSaveState === 'saving' ? 'text-muted-foreground' : 'text-success',
+            )}
+          >
             {autoSaveState === 'saving' ? 'Saving…' : '✓ Saved'}
           </span>
           <Button
@@ -403,7 +466,9 @@ export default function FlowEditorPage() {
           <button
             type="button"
             title="Delete this flow"
-            onClick={() => { setShowDeleteConfirm(true); }}
+            onClick={() => {
+              setShowDeleteConfirm(true);
+            }}
             className="grid size-8 place-items-center rounded-lg text-muted-foreground/50 transition-colors hover:bg-destructive/10 hover:text-destructive"
           >
             <Trash2 className="size-4" />
@@ -459,7 +524,6 @@ export default function FlowEditorPage() {
       <UnitPickerDialog
         open={picker !== null}
         mode={picker?.mode ?? 'action'}
-        drawerOpen={selected !== null}
         onClose={() => {
           setPicker(null);
           setReplaceNodeId(null);
@@ -475,7 +539,7 @@ export default function FlowEditorPage() {
         }}
       />
 
-      {selected ? (
+      {selected && picker === null ? (
         <StepInspectorDrawer
           open
           flowId={flowId}
@@ -485,6 +549,7 @@ export default function FlowEditorPage() {
           upstream={upstream}
           samples={samples}
           status={statuses[selected.id] ?? 'untested'}
+          buildGraph={() => nodesToGraph(nodes)}
           onClose={() => {
             setSelectedId(null);
           }}
@@ -492,15 +557,12 @@ export default function FlowEditorPage() {
           onTested={(status, sample) => {
             setStatuses((prev) => ({ ...prev, [selected.id]: status }));
             if (sample) {
-              queryClient.setQueryData<SamplesResponse>(
-                ['flow-samples', flowId],
-                (cur) => ({
-                  samples: {
-                    ...(cur?.samples ?? {}),
-                    [selected.id]: sample,
-                  },
-                }),
-              );
+              queryClient.setQueryData<SamplesResponse>(['flow-samples', flowId], (cur) => ({
+                samples: {
+                  ...(cur?.samples ?? {}),
+                  [selected.id]: sample,
+                },
+              }));
             }
           }}
           onSaveSample={(output) => {
@@ -541,17 +603,26 @@ export default function FlowEditorPage() {
       {/* Delete flow confirmation */}
       <Modal
         open={showDeleteConfirm}
-        onClose={() => { setShowDeleteConfirm(false); }}
+        onClose={() => {
+          setShowDeleteConfirm(false);
+        }}
         title="Delete flow"
         footer={
           <>
-            <Button variant="secondary" onClick={() => { setShowDeleteConfirm(false); }}>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setShowDeleteConfirm(false);
+              }}
+            >
               Cancel
             </Button>
             <Button
               variant="danger"
               loading={deleteFlow.isPending}
-              onClick={() => { deleteFlow.mutate(); }}
+              onClick={() => {
+                deleteFlow.mutate();
+              }}
             >
               Delete permanently
             </Button>
@@ -563,19 +634,15 @@ export default function FlowEditorPage() {
           <span className="font-semibold text-foreground">
             "{flowQuery.data?.flow.name ?? 'this flow'}"
           </span>
-          ? This will permanently remove the flow and unregister any active
-          webhooks. This cannot be undone.
+          ? This will permanently remove the flow and unregister any active webhooks. This cannot be
+          undone.
         </p>
       </Modal>
     </div>
   );
 }
 
-function SummarySidebar({
-  flow,
-}: {
-  flow: FlowResponse | undefined;
-}) {
+function SummarySidebar({ flow }: { flow: FlowResponse | undefined }) {
   if (!flow) return null;
   return (
     <aside className="hidden w-72 shrink-0 overflow-y-auto border-l border-border bg-card xl:block">
@@ -583,7 +650,9 @@ function SummarySidebar({
         <RunHistoryPanel flowId={flow.flow.id} />
       </div>
       <div className="px-4 py-3">
-        <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Tips</h3>
+        <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          Tips
+        </h3>
         <ul className="mt-2 space-y-1.5 text-[11px] text-muted-foreground">
           <li>↑↓ to navigate the unit picker, ↵ to select.</li>
           <li>
@@ -719,7 +788,9 @@ function removeNodeRecursive(n: NodeDraft, id: string): NodeDraft {
       ...n.branches,
       paths: n.branches.paths.map((p) => ({
         ...p,
-        nodes: p.nodes.filter((child) => child.id !== id).map((child) => removeNodeRecursive(child, id)),
+        nodes: p.nodes
+          .filter((child) => child.id !== id)
+          .map((child) => removeNodeRecursive(child, id)),
       })),
     },
   };
@@ -749,9 +820,17 @@ interface SerializedNode {
   connectionId?: string;
   inputs: unknown;
   next?: string;
+  retry?: RetryPolicyDraft;
+  onError?: 'halt' | 'continue';
   branches?: {
     executionType: string;
-    paths: { id: string; name: string; conditions: unknown[]; nodes: SerializedNode[] }[];
+    paths: {
+      id: string;
+      name: string;
+      conditionGroups?: ConditionGroupDraft[];
+      conditions: BranchConditionDraft[];
+      nodes: SerializedNode[];
+    }[];
   };
 }
 
@@ -766,21 +845,28 @@ function serializeNode(n: NodeDraft, nextId?: string): SerializedNode {
     ...(n.unitVersion !== undefined ? { unitVersion: n.unitVersion } : {}),
     ...(n.connectionId ? { connectionId: n.connectionId } : {}),
     inputs: n.inputs,
+    ...(n.retry ? { retry: n.retry } : {}),
+    ...(n.onError ? { onError: n.onError } : {}),
     ...(nextId ? { next: nextId } : {}),
-    ...(n.branches ? {
-      branches: {
-        executionType: n.branches.executionType,
-        paths: n.branches.paths.map((p) => ({
-          id: p.id,
-          name: p.name,
-          conditions: p.conditions,
-          nodes: p.nodes.map((child, ci) => {
-            const childNext = p.nodes[ci + 1];
-            return serializeNode(child, childNext?.id);
-          }),
-        })),
-      },
-    } : {}),
+    ...(n.branches
+      ? {
+          branches: {
+            executionType: n.branches.executionType,
+            paths: n.branches.paths.map((p) => ({
+              id: p.id,
+              name: p.name,
+              // Persist the OR/AND group model (primary) AND the legacy flat list,
+              // so configured conditions survive a save → reload round-trip.
+              ...(p.conditionGroups ? { conditionGroups: p.conditionGroups } : {}),
+              conditions: p.conditions,
+              nodes: p.nodes.map((child, ci) => {
+                const childNext = p.nodes[ci + 1];
+                return serializeNode(child, childNext?.id);
+              }),
+            })),
+          },
+        }
+      : {}),
   };
 }
 
@@ -815,16 +901,21 @@ function graphNodeToDraft(sn: SerializedGraphNode): NodeDraft {
     category: sn.category ?? 'action',
     inputs: sn.inputs,
     connectionId: sn.connectionId,
-    ...(sn.branches ? {
-      branches: {
-        executionType: sn.branches.executionType,
-        paths: sn.branches.paths.map((p) => ({
-          id: p.id,
-          name: p.name,
-          conditions: p.conditions,
-          nodes: p.nodes.map(graphNodeToDraft),
-        })),
-      },
-    } : {}),
+    ...(sn.retry ? { retry: sn.retry } : {}),
+    ...(sn.onError ? { onError: sn.onError } : {}),
+    ...(sn.branches
+      ? {
+          branches: {
+            executionType: sn.branches.executionType,
+            paths: sn.branches.paths.map((p) => ({
+              id: p.id,
+              name: p.name,
+              ...(p.conditionGroups ? { conditionGroups: p.conditionGroups } : {}),
+              conditions: p.conditions,
+              nodes: p.nodes.map(graphNodeToDraft),
+            })),
+          },
+        }
+      : {}),
   };
 }

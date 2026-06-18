@@ -41,8 +41,10 @@ export const BranchOperator = z.enum([
   'not_contains',
   'starts_with',
   'ends_with',
-  'one_of',       // compareTo = comma-separated list of values
+  'one_of', // compareTo = comma-separated list of values
   'not_one_of',
+  'matches_regex', // compareTo = regex pattern (bare or /pattern/flags)
+  'not_matches_regex',
   'is_empty',
   'is_not_empty',
   'is_true',
@@ -107,6 +109,46 @@ export const BranchesSchema = z.object({
 });
 export type Branches = z.infer<typeof BranchesSchema>;
 
+/**
+ * Filter (Zapier "Only continue if…"). When present on a node, the walker
+ * evaluates these condition groups BEFORE running the node. If they don't
+ * match, the run stops cleanly (status `filtered`, NOT failed) — exactly the
+ * model for "only continue when the email's from/subject matches".
+ *
+ * Logic mirrors branch paths: OR between groups, AND within a group. Zero
+ * conditions = pass everything (an empty filter never blocks).
+ */
+export const FilterSchema = z.object({
+  conditionGroups: z.array(ConditionGroupSchema).default([]),
+});
+export type Filter = z.infer<typeof FilterSchema>;
+
+/**
+ * Loop (Zapier "Looping"). When present on a node, the engine resolves `items`
+ * to an array (from any upstream step's output) and runs the inline `nodes`
+ * sub-chain once per item. Inside an iteration the current item is exposed as
+ * the loop node's output: `{{ steps.<loopId>.output.item }}` (plus `index`,
+ * `count`, `isFirst`, `isLast`).
+ *
+ * After the loop, the loop node's output becomes `{ count, completed: true }`
+ * so a downstream step can read how many iterations ran.
+ */
+export const LoopSchema: z.ZodType<Loop> = z.lazy(() =>
+  z.object({
+    /** Expression resolving to an array, e.g. "{{ steps.n1.output.rows }}". */
+    items: JsonValueSchema,
+    /** Safety cap — extra items beyond this are not iterated. */
+    maxIterations: z.number().int().positive().max(10_000).default(1000),
+    /** Inline sub-chain executed once per item. */
+    nodes: z.array(FlowNodeSchema).default([]),
+  }),
+);
+export interface Loop {
+  items: JsonValue;
+  maxIterations: number;
+  nodes: FlowNode[];
+}
+
 export const FlowNodeSchema: z.ZodType<FlowNode> = z.lazy(() =>
   z.object({
     id: z.string().min(1),
@@ -121,8 +163,21 @@ export const FlowNodeSchema: z.ZodType<FlowNode> = z.lazy(() =>
     inputs: JsonValueSchema.default({}),
     next: z.string().optional(),
     retry: RetryPolicySchema.optional(),
+    /**
+     * What to do when this step fails after exhausting retries.
+     * 'halt' (default) stops the whole run; 'continue' records the error as the
+     * step's output and proceeds, so a downstream router can branch on failure.
+     */
+    onError: z.enum(['halt', 'continue']).optional(),
     /** Present on router nodes — defines conditional branch paths. */
     branches: BranchesSchema.optional(),
+    /**
+     * Present on filter nodes — gates the run. Evaluated before the node runs;
+     * a non-match stops the run cleanly (status `filtered`).
+     */
+    filter: FilterSchema.optional(),
+    /** Present on loop nodes — runs an inline sub-chain once per array item. */
+    loop: LoopSchema.optional(),
   }),
 );
 
@@ -138,7 +193,10 @@ export interface FlowNode {
   inputs: JsonValue;
   next?: string;
   retry?: RetryPolicy;
+  onError?: 'halt' | 'continue';
   branches?: Branches;
+  filter?: Filter;
+  loop?: Loop;
 }
 
 export const FlowGraphSchema = z.object({
@@ -161,6 +219,9 @@ export function indexNodes(graph: FlowGraph): Map<string, FlowNode> {
         for (const path of n.branches.paths) {
           addNodes(path.nodes);
         }
+      }
+      if (n.loop) {
+        addNodes(n.loop.nodes);
       }
     }
   }

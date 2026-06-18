@@ -18,6 +18,7 @@ export function registryResolver(registry: UnitRegistry): UnitResolver {
         inputs: u.inputs,
         outputs: u.outputs,
         run: u.run,
+        ...(u.retry ? { retry: u.retry } : {}),
       };
     },
   };

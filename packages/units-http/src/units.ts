@@ -4,7 +4,9 @@ import { defineUnit, type SafeFetch, type SafeFetchOptions } from '@ncb/sdk';
 const headersSchema = z.record(z.string(), z.string()).optional();
 const querySchema = z.record(z.string(), z.string()).optional();
 const bodySchema = z.union([z.string(), z.record(z.string(), z.unknown())]).optional();
-const timeoutSchema = z.number().int().positive().max(300_000).default(30_000);
+// Cap matches the platform SafeFetch egress ceiling (120s) so a declared value
+// is honored exactly — never silently clamped to a smaller number at runtime.
+const timeoutSchema = z.number().int().positive().max(120_000).default(30_000);
 
 const outputs = z.object({
   status: z.number().int(),
@@ -34,10 +36,13 @@ function prepareBody(
   return { body: JSON.stringify(body), headers: merged };
 }
 
-async function readBody(
-  res: { headers: Record<string, string>; text: () => Promise<string>; json: <T>() => Promise<T> },
-): Promise<unknown> {
-  const ct = Object.entries(res.headers).find(([k]) => k.toLowerCase() === 'content-type')?.[1] ?? '';
+async function readBody(res: {
+  headers: Record<string, string>;
+  text: () => Promise<string>;
+  json: <T>() => Promise<T>;
+}): Promise<unknown> {
+  const ct =
+    Object.entries(res.headers).find(([k]) => k.toLowerCase() === 'content-type')?.[1] ?? '';
   if (ct.includes('application/json')) {
     try {
       return await res.json<unknown>();
@@ -90,6 +95,9 @@ export const httpGet = defineUnit({
   displayName: 'HTTP GET',
   category: 'developer',
   version: 1,
+  // GET is idempotent — safe to retry transient failures automatically. The
+  // unit owns this default; a flow author can still override it per node.
+  retry: { maxAttempts: 3, backoffMs: 500 },
   inputs: z.object({
     url: z.string().url(),
     headers: headersSchema,

@@ -32,6 +32,10 @@ export type DefineTriggerInput<S extends z.ZodTypeAny, C = unknown> =
       verify?: WebhookTriggerDefinition<S, C>['verify'];
       fetchSamples?: WebhookTriggerDefinition<S, C>['fetchSamples'];
       filter?: WebhookTriggerDefinition<S, C>['filter'];
+      dedupeKey?: WebhookTriggerDefinition<S, C>['dedupeKey'];
+      webhookScope?: WebhookTriggerDefinition<S, C>['webhookScope'];
+      webhookEvent?: WebhookTriggerDefinition<S, C>['webhookEvent'];
+      syncWebhookEndpoint?: WebhookTriggerDefinition<S, C>['syncWebhookEndpoint'];
     })
   | (BaseInput<S> & { type: 'schedule' })
   | (BaseInput<S> & { type: 'manual' })
@@ -41,9 +45,12 @@ export type DefineTriggerInput<S extends z.ZodTypeAny, C = unknown> =
       loadOptions?: Record<string, import('./types.js').LoadOptionsFn<C>>;
       dedupeKey: (sample: z.infer<S>) => string;
       poll: (ctx: PollContext<C>) => Promise<PollResult<z.infer<S>>>;
+      fetchSamples?: PollingTriggerDefinition<S, C>['fetchSamples'];
     });
 
-export function defineTrigger<S extends z.ZodTypeAny, C = unknown>(def: DefineTriggerInput<S, C>): TriggerDefinition<S> {
+export function defineTrigger<S extends z.ZodTypeAny, C = unknown>(
+  def: DefineTriggerInput<S, C>,
+): TriggerDefinition<S> {
   assertValidKey('trigger', def.key);
   switch (def.type) {
     case 'webhook':
@@ -57,7 +64,9 @@ export function defineTrigger<S extends z.ZodTypeAny, C = unknown>(def: DefineTr
         sampleSchema: def.sampleSchema,
         type: 'webhook',
         ...(def.inputs ? { inputs: def.inputs } : {}),
-        ...(def.loadOptions ? { loadOptions: def.loadOptions as Record<string, import('./types.js').LoadOptionsFn> } : {}),
+        ...(def.loadOptions
+          ? { loadOptions: def.loadOptions as Record<string, import('./types.js').LoadOptionsFn> }
+          : {}),
         ...(def.manageScopes ? { manageScopes: def.manageScopes } : {}),
         ...(def.register
           ? { register: def.register as WebhookTriggerDefinition<S>['register'] }
@@ -70,6 +79,15 @@ export function defineTrigger<S extends z.ZodTypeAny, C = unknown>(def: DefineTr
           ? { fetchSamples: def.fetchSamples as WebhookTriggerDefinition<S>['fetchSamples'] }
           : {}),
         ...(def.filter ? { filter: def.filter } : {}),
+        ...(def.dedupeKey ? { dedupeKey: def.dedupeKey } : {}),
+        ...(def.webhookScope ? { webhookScope: def.webhookScope } : {}),
+        ...(def.webhookEvent ? { webhookEvent: def.webhookEvent } : {}),
+        ...(def.syncWebhookEndpoint
+          ? {
+              syncWebhookEndpoint:
+                def.syncWebhookEndpoint as WebhookTriggerDefinition<S>['syncWebhookEndpoint'],
+            }
+          : {}),
       } satisfies WebhookTriggerDefinition<S>;
     case 'schedule':
       return {
@@ -104,10 +122,16 @@ export function defineTrigger<S extends z.ZodTypeAny, C = unknown>(def: DefineTr
         sampleSchema: def.sampleSchema,
         type: 'polling',
         ...(def.inputs ? { inputs: def.inputs } : {}),
-        ...(def.loadOptions ? { loadOptions: def.loadOptions as Record<string, import('./types.js').LoadOptionsFn> } : {}),
+        ...(def.loadOptions
+          ? { loadOptions: def.loadOptions as Record<string, import('./types.js').LoadOptionsFn> }
+          : {}),
         dedupeKey: def.dedupeKey,
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         poll: def.poll as unknown as PollingTriggerDefinition<S, any>['poll'],
+        ...(def.fetchSamples
+          ? // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            { fetchSamples: def.fetchSamples as PollingTriggerDefinition<S, any>['fetchSamples'] }
+          : {}),
       } satisfies PollingTriggerDefinition<S>;
   }
 }

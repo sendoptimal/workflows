@@ -18,6 +18,13 @@ import {
   reconcileWebhookTriggers,
   teardownWebhookTriggers,
 } from '../services/webhook-lifecycle.js';
+import {
+  reconcileScheduleTriggers,
+  teardownScheduleTriggers,
+  readScheduleConfig,
+  validateCron,
+  validateTimezone,
+} from '../services/schedule-lifecycle.js';
 
 const ProjectIdParam = z.object({ projectId: z.string().uuid() });
 const FlowIdParam = z.object({ flowId: z.string().uuid() });
@@ -46,31 +53,27 @@ async function loadFlowOrThrow(flowId: string): Promise<{ orgId: string; project
 }
 
 export const flowsRoutes: FastifyPluginCallback = (app, _opts, done) => {
-  app.get(
-    '/api/projects/:projectId/flows',
-    { schema: { params: ProjectIdParam } },
-    async (req) => {
-      const session = req.requireSession();
-      const { projectId } = req.params as z.infer<typeof ProjectIdParam>;
-      await requirePermission({ userId: session.user.id, projectId, minRole: 'viewer' });
+  app.get('/api/projects/:projectId/flows', { schema: { params: ProjectIdParam } }, async (req) => {
+    const session = req.requireSession();
+    const { projectId } = req.params as z.infer<typeof ProjectIdParam>;
+    await requirePermission({ userId: session.user.id, projectId, minRole: 'viewer' });
 
-      const prisma = getPrismaClient();
-      const project = await prisma.project.findUniqueOrThrow({
-        where: { id: projectId },
-        select: { orgId: true },
-      });
-      enterTenant({ orgId: project.orgId, userId: session.user.id });
+    const prisma = getPrismaClient();
+    const project = await prisma.project.findUniqueOrThrow({
+      where: { id: projectId },
+      select: { orgId: true },
+    });
+    enterTenant({ orgId: project.orgId, userId: session.user.id });
 
-      const flows = await withTenantTx((tx) =>
-        tx.flow.findMany({
-          where: { projectId },
-          select: { id: true, name: true, status: true, createdAt: true, updatedAt: true },
-          orderBy: { createdAt: 'desc' },
-        }),
-      );
-      return { flows };
-    },
-  );
+    const flows = await withTenantTx((tx) =>
+      tx.flow.findMany({
+        where: { projectId },
+        select: { id: true, name: true, status: true, createdAt: true, updatedAt: true },
+        orderBy: { createdAt: 'desc' },
+      }),
+    );
+    return { flows };
+  });
 
   app.post(
     '/api/projects/:projectId/flows',
@@ -145,43 +148,46 @@ export const flowsRoutes: FastifyPluginCallback = (app, _opts, done) => {
    *
    * Requires admin role on the project.
    */
-  app.delete(
-    '/api/flows/:flowId',
-    { schema: { params: FlowIdParam } },
-    async (req, reply) => {
-      const session = req.requireSession();
-      const { flowId } = req.params as z.infer<typeof FlowIdParam>;
-      const { projectId, orgId } = await loadFlowOrThrow(flowId);
-      await requirePermission({ userId: session.user.id, projectId, minRole: 'editor' });
-      enterTenant({ orgId, userId: session.user.id });
+  app.delete('/api/flows/:flowId', { schema: { params: FlowIdParam } }, async (req, reply) => {
+    const session = req.requireSession();
+    const { flowId } = req.params as z.infer<typeof FlowIdParam>;
+    const { projectId, orgId } = await loadFlowOrThrow(flowId);
+    await requirePermission({ userId: session.user.id, projectId, minRole: 'editor' });
+    enterTenant({ orgId, userId: session.user.id });
 
-      // 1. Tear down all active webhook subscriptions on the provider side.
-      //    Best-effort — a failure here is logged but does not block deletion.
-      await teardownWebhookTriggers({ app, orgId, flowId, env: 'test' }).catch((err: unknown) => {
-        app.log.warn({ err, flowId }, '[delete-flow] test webhook teardown failed');
-      });
-      await teardownWebhookTriggers({ app, orgId, flowId, env: 'live' }).catch((err: unknown) => {
-        app.log.warn({ err, flowId }, '[delete-flow] live webhook teardown failed');
-      });
+    // 1. Tear down all active webhook subscriptions on the provider side and
+    //    remove any cron schedules from the worker's scheduler.
+    //    Best-effort — a failure here is logged but does not block deletion.
+    await teardownWebhookTriggers({ app, orgId, flowId, env: 'test' }).catch((err: unknown) => {
+      app.log.warn({ err, flowId }, '[delete-flow] test webhook teardown failed');
+    });
+    await teardownWebhookTriggers({ app, orgId, flowId, env: 'live' }).catch((err: unknown) => {
+      app.log.warn({ err, flowId }, '[delete-flow] live webhook teardown failed');
+    });
+    await teardownScheduleTriggers({ app, orgId, flowId, env: 'test' }).catch((err: unknown) => {
+      app.log.warn({ err, flowId }, '[delete-flow] test schedule teardown failed');
+    });
+    await teardownScheduleTriggers({ app, orgId, flowId, env: 'live' }).catch((err: unknown) => {
+      app.log.warn({ err, flowId }, '[delete-flow] live schedule teardown failed');
+    });
 
-      // 2. Delete all DB records for this flow (deployments, versions, samples, flow).
-      //    Prisma cascades handle child rows; we delete in safe order for any DB without cascades.
-      await withTenantTx(async (tx) => {
-        await tx.flowDeployment.deleteMany({ where: { flowId } });
-        await tx.triggerSample.deleteMany({
-          where: { trigger: { flowId } },
-        });
-        await tx.triggerDedupe.deleteMany({
-          where: { trigger: { flowId } },
-        });
-        await tx.trigger.deleteMany({ where: { flowId } });
-        await tx.flowVersion.deleteMany({ where: { flowId } });
-        await tx.flow.delete({ where: { id: flowId } });
+    // 2. Delete all DB records for this flow (deployments, versions, samples, flow).
+    //    Prisma cascades handle child rows; we delete in safe order for any DB without cascades.
+    await withTenantTx(async (tx) => {
+      await tx.flowDeployment.deleteMany({ where: { flowId } });
+      await tx.triggerSample.deleteMany({
+        where: { trigger: { flowId } },
       });
+      await tx.triggerDedupe.deleteMany({
+        where: { trigger: { flowId } },
+      });
+      await tx.trigger.deleteMany({ where: { flowId } });
+      await tx.flowVersion.deleteMany({ where: { flowId } });
+      await tx.flow.delete({ where: { id: flowId } });
+    });
 
-      return reply.code(200).send({ ok: true });
-    },
-  );
+    return reply.code(200).send({ ok: true });
+  });
 
   app.post(
     '/api/flows/:flowId/versions',
@@ -194,22 +200,29 @@ export const flowsRoutes: FastifyPluginCallback = (app, _opts, done) => {
       await requirePermission({ userId: session.user.id, projectId, minRole: 'editor' });
       enterTenant({ orgId, userId: session.user.id });
 
-      // ── Pre-publish gate: register webhook BEFORE committing the version ──
-      // This ensures we never publish a flow with a broken/unregistered webhook.
-      // Only webhook triggers with an auto-register() function need this gate;
-      // polling and schedule triggers skip straight to version creation.
+      // ── Pre-publish gate: validate the trigger BEFORE committing the version ──
+      // We never publish a flow with a broken trigger: webhook triggers with an
+      // auto-register() must register with the provider here; schedule triggers
+      // must carry a valid cron. Polling triggers skip straight to version creation.
       let webhookPrecheck: { status: string; message?: string } = { status: 'skipped' };
       if (body.publish) {
         const graph = body.graph;
         const startNode = graph.nodes.find((n) => n.id === graph.startNodeId);
         if (startNode) {
           const triggerDef = app.units.getTrigger(
-            startNode.packKey, startNode.packVersion, startNode.unitKey,
+            startNode.packKey,
+            startNode.packVersion,
+            startNode.unitKey,
           );
           if (triggerDef?.type === 'webhook' && triggerDef.register) {
             // Blocking: the webhook must be registered before we commit anything.
             webhookPrecheck = await reconcileWebhookTriggers({
-              app, orgId, projectId, flowId, env: 'test', graph,
+              app,
+              orgId,
+              projectId,
+              flowId,
+              env: 'test',
+              graph,
             });
 
             if (webhookPrecheck.status === 'error') {
@@ -218,8 +231,22 @@ export const flowsRoutes: FastifyPluginCallback = (app, _opts, done) => {
                 message:
                   webhookPrecheck.message ??
                   'Could not register the webhook with the provider. ' +
-                  'Check your connection is still valid and try again.',
+                    'Check your connection is still valid and try again.',
               });
+            }
+          }
+
+          // Schedule triggers: validate the cron up front so we never publish a
+          // flow with a broken/missing schedule. The row + scheduler are applied
+          // after the version commits (below).
+          if (triggerDef?.type === 'schedule') {
+            const { cronExpression, timezone } = readScheduleConfig(startNode);
+            const cronErr = cronExpression
+              ? validateCron(cronExpression)
+              : 'Pick a schedule for this trigger before publishing.';
+            const scheduleErr = cronErr ?? validateTimezone(timezone);
+            if (scheduleErr) {
+              return reply.code(424).send({ error: 'schedule_invalid', message: scheduleErr });
             }
           }
         }
@@ -246,7 +273,9 @@ export const flowsRoutes: FastifyPluginCallback = (app, _opts, done) => {
           const next = (latest?.version ?? 0) + 1;
           return tx.flowVersion.create({
             data: {
-              orgId, projectId, flowId,
+              orgId,
+              projectId,
+              flowId,
               version: next,
               // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-explicit-any
               graph: body.graph as any,
@@ -275,7 +304,9 @@ export const flowsRoutes: FastifyPluginCallback = (app, _opts, done) => {
         const next = (latest?.version ?? 0) + 1;
         return tx.flowVersion.create({
           data: {
-            orgId, projectId, flowId,
+            orgId,
+            projectId,
+            flowId,
             version: next,
             // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-explicit-any
             graph: body.graph as any,
@@ -288,12 +319,15 @@ export const flowsRoutes: FastifyPluginCallback = (app, _opts, done) => {
       });
 
       // ── Activate deployment (publish only) ────────────────────────────────
+      let schedule: { status: string; message?: string } = { status: 'no-schedule' };
       if (body.publish) {
         await withTenantTx((tx) =>
           tx.flowDeployment.upsert({
             where: { flowId_env: { flowId, env: 'test' } },
             create: {
-              orgId, projectId, flowId,
+              orgId,
+              projectId,
+              flowId,
               flowVersionId: version.id,
               env: 'test',
               deployedBy: session.user.id,
@@ -306,14 +340,29 @@ export const flowsRoutes: FastifyPluginCallback = (app, _opts, done) => {
             select: { id: true },
           }),
         );
+
+        // Reconcile the cron schedule AFTER the deployment exists (so the first
+        // fire resolves a live version). Idempotent; tears down any leftover
+        // schedule when the trigger is no longer a schedule.
+        schedule = await reconcileScheduleTriggers({
+          app,
+          orgId,
+          projectId,
+          flowId,
+          env: 'test',
+          graph: body.graph,
+        });
       }
 
       return {
         version,
-        webhook: body.publish ? {
-          status: webhookPrecheck.status,
-          message: webhookPrecheck.message,
-        } : null,
+        webhook: body.publish
+          ? {
+              status: webhookPrecheck.status,
+              message: webhookPrecheck.message,
+            }
+          : null,
+        schedule: body.publish ? { status: schedule.status, message: schedule.message } : null,
       };
     },
   );
@@ -363,6 +412,7 @@ export const flowsRoutes: FastifyPluginCallback = (app, _opts, done) => {
       let webhook: { status: string; message?: string; callbackUrl?: string } = {
         status: 'no-webhook',
       };
+      let schedule: { status: string; message?: string } = { status: 'no-schedule' };
       const parsed = FlowGraphSchema.safeParse(graph);
       if (parsed.success) {
         webhook = await reconcileWebhookTriggers({
@@ -373,8 +423,59 @@ export const flowsRoutes: FastifyPluginCallback = (app, _opts, done) => {
           env: body.env,
           graph: parsed.data,
         });
+        schedule = await reconcileScheduleTriggers({
+          app,
+          orgId,
+          projectId,
+          flowId,
+          env: body.env,
+          graph: parsed.data,
+        });
       }
-      return { deployment, webhook };
+      return { deployment, webhook, schedule };
+    },
+  );
+
+  // Provision (or fetch) the catch-hook webhook URL for a flow's trigger so the
+  // user can paste it into an external service (Strapi, etc.) and send a test
+  // event BEFORE publishing — Zapier "Catch Hook" style. Only no-register
+  // webhook triggers get a user-facing URL; provider-registered ones (Stripe,
+  // Ghost) are wired up automatically on publish, so this returns url:null.
+  app.post(
+    '/api/flows/:flowId/webhook-url',
+    {
+      schema: {
+        params: FlowIdParam,
+        body: z.object({
+          env: z.enum(['test', 'live']).optional().default('test'),
+          graph: FlowGraphSchema,
+        }),
+      },
+    },
+    async (req, reply) => {
+      const session = req.requireSession();
+      const { flowId } = req.params as z.infer<typeof FlowIdParam>;
+      const body = req.body as { env: 'test' | 'live'; graph: z.infer<typeof FlowGraphSchema> };
+      const { projectId, orgId } = await loadFlowOrThrow(flowId);
+      await requirePermission({ userId: session.user.id, projectId, minRole: 'editor' });
+
+      const startNode = body.graph.nodes.find((n) => n.id === body.graph.startNodeId);
+      const def =
+        startNode?.packKey && startNode.packVersion && startNode.unitKey
+          ? app.units.getTrigger(startNode.packKey, startNode.packVersion, startNode.unitKey)
+          : null;
+      if (!def || def.type !== 'webhook' || def.register) {
+        return reply.send({ url: null, manual: false });
+      }
+      const result = await reconcileWebhookTriggers({
+        app,
+        orgId,
+        projectId,
+        flowId,
+        env: body.env,
+        graph: body.graph,
+      });
+      return reply.send({ url: result.callbackUrl ?? null, manual: true, status: result.status });
     },
   );
 
@@ -394,8 +495,10 @@ export const flowsRoutes: FastifyPluginCallback = (app, _opts, done) => {
       await requirePermission({ userId: session.user.id, projectId, minRole: 'admin' });
       enterTenant({ orgId, userId: session.user.id });
 
-      // Delete provider webhooks first (so we stop dead traffic), then the deployment.
+      // Delete provider webhooks + cron schedules first (so we stop dead traffic
+      // and stop scheduled fires), then the deployment.
       await teardownWebhookTriggers({ app, orgId, flowId, env });
+      await teardownScheduleTriggers({ app, orgId, flowId, env });
       await withTenantTx((tx) => tx.flowDeployment.deleteMany({ where: { flowId, env } }));
       return { ok: true };
     },

@@ -33,6 +33,10 @@ model Trigger {
   dedupe  TriggerDedupe[]
   cursor  TriggerCursor?
 
+  // A flow has exactly one trigger per (env, type) — the start node. Enforced in
+  // the DB so a check-then-create race (two concurrent publishes) or a re-deploy
+  // after a failed teardown can never leave two active rows for the same hook.
+  @@unique([flowId, env, type])
   @@index([orgId, projectId, flowId])
   @@index([type, status])
 }

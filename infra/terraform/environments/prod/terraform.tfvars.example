@@ -1,0 +1,31 @@
+# Copy to terraform.tfvars and fill in. Do NOT commit terraform.tfvars.
+
+aws_region = "us-east-1"
+image_tag  = "latest" # CI overrides with the git SHA
+
+# Vercel frontend origin (for OAuth popup redirects).
+web_origin = "https://app.wishflow.com"
+
+# ---- Upstash Redis ----
+redis_url          = "rediss://default:<password>@<endpoint>.upstash.io:6379"
+upstash_rest_url   = "https://<endpoint>.upstash.io"
+upstash_rest_token = "<upstash-rest-token>"
+
+# ---- Neon Postgres ----
+database_url = "postgres://<user>:<password>@<host>.neon.tech/<db>?sslmode=require"
+
+# ---- App secrets ----
+ncb_kek            = "<base64-encoded-32-byte-key>"
+better_auth_secret = "<random-long-string>"
+
+# ---- Optional: OAuth client creds etc. injected into every task ----
+# additional_secrets = {
+#   NCB_OAUTH_SLACK__CLIENT_ID     = "..."
+#   NCB_OAUTH_SLACK__CLIENT_SECRET = "..."
+# }
+
+# ---- Optional sizing overrides ----
+# api_ondemand_base     = 1   # keep 1 API task on-demand through Spot reclaim
+# runs_max              = 20
+# runs_backlog_per_task = 100
+# polls_max             = 4

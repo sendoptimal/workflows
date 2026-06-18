@@ -2,13 +2,22 @@
   "name": "@ncb/units-google-forms",
   "version": "0.1.0",
   "private": true,
-  "description": "Google Forms unit pack — read form metadata and responses. Only requests Forms OAuth scope.",
+  "description": "Google Forms unit pack — read/build forms, retrieve responses (mapped by question title), and trigger on new responses. Requests Forms (read/write), Forms responses (read), and Drive metadata (read) OAuth scopes.",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
-  "exports": { ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" } },
-  "files": ["dist"],
-  "keywords": ["ncb-unit-pack"],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "keywords": [
+    "ncb-unit-pack"
+  ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "dev": "tsc -p tsconfig.json --watch",

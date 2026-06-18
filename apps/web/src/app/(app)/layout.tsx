@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
+import { authClient } from '@ncb/auth/client';
 import { useSession } from '../../lib/session';
 import { AppSidebar, MobileTopBar } from '../../components/AppSidebar';
 import { Skeleton } from '../../components/ui/Card';
@@ -10,11 +11,22 @@ import { ProjectProvider } from '../../lib/project-context';
 export default function AppLayout({ children }: { children: ReactNode }) {
   const router = useRouter();
   const { data: session, isPending } = useSession();
+  const handledStale = useRef(false);
 
+  // We only reach this layout when proxy.ts saw a session cookie. If the server
+  // then reports no valid session, the cookie is STALE. We must clear it (sign
+  // out) before redirecting — otherwise proxy.ts keeps routing /sign-in →
+  // /dashboard on the lingering cookie and we ping-pong forever, hammering
+  // /api/auth/get-session. The one-shot ref guards against repeated sign-outs.
   useEffect(() => {
-    if (!isPending && !session) {
-      router.replace('/sign-in');
-    }
+    if (isPending || session || handledStale.current) return;
+    handledStale.current = true;
+    void authClient
+      .signOut()
+      .catch(() => undefined)
+      .finally(() => {
+        router.replace('/sign-in');
+      });
   }, [isPending, session, router]);
 
   if (isPending) {

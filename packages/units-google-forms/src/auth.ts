@@ -7,10 +7,14 @@ export const googleFormsOAuth = defineOAuth2Provider({
   tokenUrl: 'https://oauth2.googleapis.com/token',
   revokeUrl: 'https://oauth2.googleapis.com/revoke',
   scopes: [
-    // Read form structure (to show form title, question labels)
-    'https://www.googleapis.com/auth/forms.body.readonly',
-    // Read form responses (for the polling trigger)
+    // Read + WRITE form structure (forms.body supersedes the read-only scope;
+    // the create/add-question/update/delete units all write, so the read-only
+    // scope alone would 403 them).
+    'https://www.googleapis.com/auth/forms.body',
+    // Read form responses (for the polling trigger + response units).
     'https://www.googleapis.com/auth/forms.responses.readonly',
+    // List the user's forms in the picker (Drive). Read-only metadata only.
+    'https://www.googleapis.com/auth/drive.metadata.readonly',
     'https://www.googleapis.com/auth/userinfo.email',
     'https://www.googleapis.com/auth/userinfo.profile',
     'openid',

@@ -10,7 +10,7 @@ model Run {
   flowVersionId  String    @db.Uuid
   triggerId      String?   @db.Uuid
   env            String // 'test' | 'live'
-  status         String    @default("queued") // 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'waiting'
+  status         String    @default("queued") // 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'waiting' | 'filtered'
   startedAt      DateTime?
   finishedAt     DateTime?
   durationMs     Int?

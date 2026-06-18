@@ -10,18 +10,14 @@
  * A single replica is fine for most workloads; BullMQ ensures at-most-once
  * execution when replicas > 1 via job locking.
  */
-import { Queue, Worker, type Processor } from 'bullmq';
+import { Worker, type Processor } from 'bullmq';
 import { getPrismaClient } from '@ncb/db';
-import { RUN_QUEUE_NAME, type RunJobData } from '@ncb/engine/bullmq';
+import { createRunQueue } from '@ncb/engine/bullmq';
 import type { Worker as BullWorker } from 'bullmq';
 import { bootRegistry } from '../registry/index.js';
 import { createConnectionLoader, type ConnectionLoaderConfig } from '../lib/connection-loader.js';
 import type { RedisConnection } from '../lib/redis-connection.js';
-import {
-  POLL_QUEUE_NAME,
-  processPollJob,
-  type PollJobData,
-} from '../triggers/poll-processor.js';
+import { POLL_QUEUE_NAME, processPollJob, type PollJobData } from '../triggers/poll-processor.js';
 
 export interface StartPollerRoleOptions {
   connection: RedisConnection;
@@ -35,13 +31,17 @@ export interface PollerRoleHandle {
 }
 
 export async function startPollerRole(opts: StartPollerRoleOptions): Promise<PollerRoleHandle> {
-  const log = opts.log ?? ((m: string): void => { console.warn(m); });
+  const log =
+    opts.log ??
+    ((m: string): void => {
+      console.warn(m);
+    });
 
   // Boot registry to get poll() functions
   const { registry, discovered } = await bootRegistry();
   log(
     `[worker:poller] registry boot: ${String(discovered.length)} pack(s), ` +
-    `${String(registry.listPollingTriggers().length)} polling trigger(s)`,
+      `${String(registry.listPollingTriggers().length)} polling trigger(s)`,
   );
 
   // Build OAuth provider config for token refresh during polling
@@ -62,7 +62,8 @@ export async function startPollerRole(opts: StartPollerRoleOptions): Promise<Pol
 
   const connectionLoader = createConnectionLoader({ oauthProviders });
   const db = getPrismaClient();
-  const runQueue = new Queue<RunJobData>(RUN_QUEUE_NAME, { connection: opts.connection });
+  // Shared factory → poll-fired runs inherit retry + bounded-retention defaults.
+  const runQueue = createRunQueue(opts.connection);
 
   // Build a basic SafeFetch for poll contexts (same as engine's basicSafeFetch)
   const buildFetch = (): import('@ncb/sdk').SafeFetch => {
@@ -82,7 +83,9 @@ export async function startPollerRole(opts: StartPollerRoleOptions): Promise<Pol
         });
         clearTimeout(timer);
         const headers: Record<string, string> = {};
-        res.headers.forEach((v, k) => { headers[k] = v; });
+        res.headers.forEach((v, k) => {
+          headers[k] = v;
+        });
         const buf = await res.arrayBuffer();
         const bytes = new Uint8Array(buf);
         return {
@@ -118,10 +121,14 @@ export async function startPollerRole(opts: StartPollerRoleOptions): Promise<Pol
   const worker = new Worker<PollJobData>(POLL_QUEUE_NAME, processor, {
     connection: opts.connection,
     concurrency: opts.concurrency ?? 2,
+    maxStalledCount: 2,
   });
 
   worker.on('failed', (job, err) => {
     log(`[worker:poller] job failed trigger=${job?.data.triggerId ?? '?'}: ${String(err)}`);
+  });
+  worker.on('error', (err) => {
+    log(`[worker:poller] worker error: ${String(err)}`);
   });
 
   worker.on('closing', () => {

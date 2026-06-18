@@ -3,11 +3,7 @@
  * context — the scheduler is a system process that needs to see all orgs.
  */
 import { getPrismaClient } from '@ncb/db';
-import type {
-  DeploymentRecord,
-  TriggerRecord,
-  TriggerStore,
-} from './index.js';
+import type { DeploymentRecord, TriggerRecord, TriggerStore } from './index.js';
 
 export function prismaTriggerStore(): TriggerStore {
   const prisma = getPrismaClient();
@@ -18,6 +14,7 @@ export function prismaTriggerStore(): TriggerStore {
         select: {
           id: true,
           orgId: true,
+          projectId: true,
           flowId: true,
           env: true,
           status: true,
@@ -35,6 +32,7 @@ export function prismaTriggerStore(): TriggerStore {
         select: {
           id: true,
           orgId: true,
+          projectId: true,
           flowId: true,
           env: true,
           status: true,
@@ -65,6 +63,7 @@ export function prismaTriggerStore(): TriggerStore {
 interface RawTriggerRow {
   id: string;
   orgId: string;
+  projectId: string;
   flowId: string;
   env: string;
   status: string;
@@ -78,10 +77,10 @@ function rowToRecord(r: RawTriggerRow): TriggerRecord {
   return {
     id: r.id,
     orgId: r.orgId,
+    projectId: r.projectId,
     flowId: r.flowId,
     env: r.env === 'live' ? 'live' : 'test',
-    status:
-      r.status === 'paused' || r.status === 'error' ? r.status : 'active',
+    status: r.status === 'paused' || r.status === 'error' ? r.status : 'active',
     type:
       r.type === 'schedule' || r.type === 'polling' || r.type === 'webhook' || r.type === 'manual'
         ? r.type

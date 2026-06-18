@@ -10,7 +10,12 @@ import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyPluginAsync } from 'fastify';
 import fp from 'fastify-plugin';
 import type { FlowGraph } from '@ncb/engine';
-import { createRunQueue, type RunJobData } from '@ncb/engine/bullmq';
+import {
+  createRunQueue,
+  createScheduleProducer,
+  type RunJobData,
+  type ScheduleProducer,
+} from '@ncb/engine/bullmq';
 
 export interface EnqueueRunInput {
   orgId: string;
@@ -34,6 +39,14 @@ export interface EnqueueRunResult {
 export interface EngineProducer {
   readonly enabled: boolean;
   enqueueRun(input: EnqueueRunInput): Promise<EnqueueRunResult>;
+  /**
+   * Register/update a flow's cron schedule with the worker's scheduler so it
+   * starts firing immediately on publish (no worker reboot). No-op when Redis
+   * is disabled — the worker reconciles all schedules on its next boot anyway.
+   */
+  upsertSchedule(triggerId: string, cronExpression: string, timezone?: string): Promise<void>;
+  /** Remove a flow's cron schedule so it stops firing (on undeploy / change). */
+  removeSchedule(triggerId: string): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -73,13 +86,17 @@ const enginePluginImpl: FastifyPluginAsync = (app: FastifyInstance) => {
         app.log.warn({ runId, flowId: input.flowId, env: input.env }, '[engine] noop enqueue');
         return Promise.resolve({ runId, jobId: null, enqueued: false });
       },
+      upsertSchedule: () => Promise.resolve(),
+      removeSchedule: () => Promise.resolve(),
       close: () => Promise.resolve(),
     };
     app.decorate('engine', noop);
     return Promise.resolve();
   }
 
-  const queue = createRunQueue(parseRedisOptions(redisUrl));
+  const redisOptions = parseRedisOptions(redisUrl);
+  const queue = createRunQueue(redisOptions);
+  const schedules: ScheduleProducer = createScheduleProducer(redisOptions);
   const real: EngineProducer = {
     enabled: true,
     async enqueueRun(input) {
@@ -101,7 +118,13 @@ const enginePluginImpl: FastifyPluginAsync = (app: FastifyInstance) => {
       await queue.add('run.execute', data, { jobId });
       return { runId, jobId, enqueued: true };
     },
-    close: () => queue.close(),
+    upsertSchedule: (triggerId, cronExpression, timezone) =>
+      schedules.upsertCron(triggerId, cronExpression, timezone),
+    removeSchedule: (triggerId) => schedules.removeSchedule(triggerId),
+    close: async () => {
+      await queue.close();
+      await schedules.close();
+    },
   };
   app.decorate('engine', real);
   app.addHook('onClose', () => real.close());

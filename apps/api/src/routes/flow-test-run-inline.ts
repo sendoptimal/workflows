@@ -68,7 +68,12 @@ export const flowTestRunInlineRoutes: FastifyPluginAsync = (app) => {
       // Bridge the API's unit registry (`ResolvedUnit`) -> engine `ExecutableUnit`.
       const resolver: UnitResolver = {
         resolve(node: FlowNode): ExecutableUnit {
-          const r = app.units.getUnit(node.packKey, node.packVersion, node.unitKey, node.unitVersion);
+          const r = app.units.getUnit(
+            node.packKey,
+            node.packVersion,
+            node.unitKey,
+            node.unitVersion,
+          );
           return {
             packKey: r.packKey,
             packVersion: r.packVersion,
@@ -77,6 +82,7 @@ export const flowTestRunInlineRoutes: FastifyPluginAsync = (app) => {
             inputs: r.inputs,
             outputs: r.outputs,
             run: r.run,
+            ...(r.retry ? { retry: r.retry } : {}),
           };
         },
       };

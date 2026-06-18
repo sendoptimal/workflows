@@ -22,12 +22,15 @@ const REFRESH_THRESHOLD_MS = 5 * 60 * 1000;
 
 export interface ConnectionLoaderConfig {
   /** OAuth provider configs keyed by packKey for refresh. */
-  oauthProviders: Map<string, {
-    tokenUrl: string;
-    clientId: string;
-    clientSecret: string;
-    tokenAuthMethod: 'client_secret_post' | 'client_secret_basic';
-  }>;
+  oauthProviders: Map<
+    string,
+    {
+      tokenUrl: string;
+      clientId: string;
+      clientSecret: string;
+      tokenAuthMethod: 'client_secret_post' | 'client_secret_basic';
+    }
+  >;
 }
 
 /**
@@ -56,7 +59,7 @@ export function createConnectionLoader(config?: ConnectionLoaderConfig): Connect
     if (row.status === 'expired') {
       throw new Error(
         `Connection ${connectionId} is expired and needs re-authorization. ` +
-        `Re-connect via the flow editor.`,
+          `Re-connect via the flow editor.`,
       );
     }
 
@@ -101,13 +104,9 @@ export function createConnectionLoader(config?: ConnectionLoaderConfig): Connect
               `[connection-loader] Refreshed OAuth token for connection ${connectionId} (pack=${row.packKey})`,
             );
 
-            return {
-              accessToken: updatedPayload.accessToken,
-              refreshToken: updatedPayload.refreshToken,
-              expiresAt: updatedPayload.expiresAt,
-              scope: updatedPayload.scope,
-              raw: updatedPayload.raw,
-            };
+            // Return the canonical credential shape (kept identical to the API's
+            // loadConnectionCredential so builder test-runs and live runs match).
+            return updatedPayload;
           } catch (err) {
             // Refresh failed — mark connection as expired
             console.error(
@@ -117,7 +116,7 @@ export function createConnectionLoader(config?: ConnectionLoaderConfig): Connect
 
             throw new Error(
               `OAuth token expired and refresh failed for connection ${connectionId}. ` +
-              `The connection has been marked as expired — re-authorize in the flow editor.`,
+                `The connection has been marked as expired — re-authorize in the flow editor.`,
             );
           }
         } else {
@@ -134,23 +133,17 @@ export function createConnectionLoader(config?: ConnectionLoaderConfig): Connect
         await markConnectionExpired(db, connectionId);
         throw new Error(
           `OAuth token expired for connection ${connectionId} and no refresh token available. ` +
-          `Re-authorize in the flow editor.`,
+            `Re-authorize in the flow editor.`,
         );
       }
 
-      return {
-        accessToken: oauth.accessToken,
-        refreshToken: oauth.refreshToken,
-        expiresAt: oauth.expiresAt,
-        scope: oauth.scope,
-        raw: oauth.raw,
-      };
+      // Canonical shape: the full OAuth2 payload (includes `kind: 'oauth2'`),
+      // identical to what the API's loadConnectionCredential returns.
+      return oauth;
     }
 
-    // Non-OAuth: return fields directly
-    if ('fields' in payload) {
-      return payload.fields;
-    }
+    // Non-OAuth: return the full `{ kind, fields }` payload unchanged — the same
+    // shape the API hands the builder, so packs see one shape everywhere.
     return payload;
   };
 }

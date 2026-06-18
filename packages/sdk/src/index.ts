@@ -52,6 +52,7 @@ export {
   type OptionItem,
   type LoadOptionsContext,
   type LoadOptionsFn,
+  type UnitRetryPolicy,
 } from './types.js';
 
 export {
@@ -81,6 +82,14 @@ export type {
 } from './ctx/types.js';
 export { computeIdempotencyKey } from './ctx/idempotency.js';
 export {
+  getAccessToken,
+  getConnectionField,
+  requireConnectionField,
+  type OAuth2Connection,
+  type FieldsConnection,
+  type ConnectionCredential,
+} from './ctx/connection.js';
+export {
   verifyHmac,
   verifyHmacSha256,
   verifyStripeSignature,
@@ -88,6 +97,8 @@ export {
   type HmacAlgorithm,
   type VerifyHmacOptions,
 } from './ctx/signatures.js';
+
+export { assertOk, extractApiErrorMessage, type AssertOkOptions } from './ctx/http-error.js';
 
 export {
   defineOAuth2Provider,

@@ -56,6 +56,13 @@ function buildAuth(): BetterAuthInstance {
   );
   const mailer = getMailer();
 
+  // Email verification is required in production, but blocks local dev (a fresh
+  // account can't sign in until a Mailpit link is clicked, so the app bounces
+  // back to /sign-in). Off by default outside production; force on with
+  // AUTH_REQUIRE_EMAIL_VERIFICATION=true. When off, sign-up auto-signs-in.
+  const requireVerification =
+    process.env.AUTH_REQUIRE_EMAIL_VERIFICATION === 'true' || process.env.NODE_ENV === 'production';
+
   const instance = betterAuth({
     secret: requiredEnv('BETTER_AUTH_SECRET'),
     baseURL: requiredEnv('BETTER_AUTH_URL'),
@@ -64,8 +71,8 @@ function buildAuth(): BetterAuthInstance {
     advanced: { database: { generateId: () => randomUUID() } },
     emailAndPassword: {
       enabled: true,
-      requireEmailVerification: true,
-      autoSignIn: false,
+      requireEmailVerification: requireVerification,
+      autoSignIn: !requireVerification,
       sendResetPassword: async ({ user, url }) => {
         await mailer.send({
           to: user.email,
@@ -76,7 +83,7 @@ function buildAuth(): BetterAuthInstance {
       },
     },
     emailVerification: {
-      sendOnSignUp: true,
+      sendOnSignUp: requireVerification,
       autoSignInAfterVerification: true,
       sendVerificationEmail: async ({ user, url }) => {
         await mailer.send({

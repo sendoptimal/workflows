@@ -53,6 +53,22 @@ export interface LoadOptionsContext<C = unknown> {
 
 export type LoadOptionsFn<C = unknown> = (ctx: LoadOptionsContext<C>) => Promise<OptionItem[]>;
 
+/**
+ * Default execution policy a unit declares for *its own* step. The unit owns
+ * how its step should behave on transient failure — the engine never hardcodes
+ * per-unit retry behavior. A flow author can still override this per node; the
+ * engine resolves `node.retry` → this unit default → a platform default of 1.
+ *
+ * Declare retries only for idempotent operations (a GET, a lookup). Leave it
+ * off for anything that mutates state without an idempotency key.
+ */
+export interface UnitRetryPolicy {
+  /** Total attempts including the first (1 = no retry). 1–10. */
+  maxAttempts: number;
+  /** Fixed delay between attempts, in ms. Default 0. */
+  backoffMs?: number;
+}
+
 export interface UnitDefinition<
   I extends z.ZodTypeAny = z.ZodTypeAny,
   O extends z.ZodTypeAny = z.ZodTypeAny,
@@ -71,6 +87,8 @@ export interface UnitDefinition<
   outputs: O;
   auth?: UnitAuthRef;
   replayMode?: ReplayMode;
+  /** Default retry policy for this unit's step (flow author can override). */
+  retry?: UnitRetryPolicy;
   /** Per-field dynamic dropdown loaders, keyed by top-level input field name. */
   loadOptions?: Record<string, LoadOptionsFn<C>>;
   run: (ctx: RunContext<z.infer<I>, C>) => Promise<z.infer<O>>;
@@ -94,6 +112,8 @@ export interface VersionImpl<C = undefined> {
   outputs: z.ZodTypeAny;
   auth?: UnitAuthRef;
   replayMode?: ReplayMode;
+  /** Default retry policy for this unit version's step (flow author can override). */
+  retry?: UnitRetryPolicy;
   loadOptions?: Record<string, LoadOptionsFn<C>>;
   run: (ctx: RunContext<unknown, C>) => Promise<unknown>;
 }
@@ -173,8 +193,10 @@ export interface WebhookVerifyContext {
   signingKey: string | null;
 }
 
-export interface WebhookTriggerDefinition<S extends z.ZodTypeAny = z.ZodTypeAny, C = unknown>
-  extends TriggerDefinitionBase<S> {
+export interface WebhookTriggerDefinition<
+  S extends z.ZodTypeAny = z.ZodTypeAny,
+  C = unknown,
+> extends TriggerDefinitionBase<S> {
   type: 'webhook';
   /**
    * OAuth scopes required to MANAGE subscriptions (create/delete). The pack's
@@ -208,14 +230,59 @@ export interface WebhookTriggerDefinition<S extends z.ZodTypeAny = z.ZodTypeAny,
    * (e.g. the user selected a specific Calendly event type). The platform
    * responds 200 so the provider doesn't retry.
    */
-  filter?: (ctx: { payload: unknown; nodeInputs: Record<string, unknown> }) => boolean | Promise<boolean>;
+  filter?: (ctx: {
+    payload: unknown;
+    nodeInputs: Record<string, unknown>;
+  }) => boolean | Promise<boolean>;
+  /**
+   * Derive a stable idempotency key from the inbound payload body for providers
+   * that identify duplicates inside the body rather than via an `Idempotency-Key`
+   * header (e.g. Stripe's `event.id`). The platform uses this only when no
+   * `Idempotency-Key` header is present, so at-least-once redeliveries map to a
+   * single run. Return `null`/`undefined` to skip body-based dedupe.
+   */
+  dedupeKey?: (payload: unknown) => string | null | undefined;
+  /**
+   * Webhook delivery model:
+   *   - 'isolated' (default): one provider endpoint PER trigger (uses `register`/
+   *     `unregister`). Each flow+event gets its own `/hooks/<publicId>`.
+   *   - 'connection': ONE provider endpoint per (connection, env), subscribed to
+   *     the union of events across all of that connection's triggers. The
+   *     platform fans inbound deliveries out to every matching trigger by event
+   *     type. Use for providers that deliver many event types to a single
+   *     account-level endpoint (e.g. Stripe). Requires `webhookEvent`,
+   *     `syncWebhookEndpoint`, and a `filter()` that routes by event type.
+   */
+  webhookScope?: 'isolated' | 'connection';
+  /**
+   * For `webhookScope: 'connection'`: the provider event name this trigger
+   * listens to (e.g. 'invoice.paid'). The platform unions these across a
+   * connection's triggers to build the endpoint's subscribed-event set.
+   */
+  webhookEvent?: string;
+  /**
+   * For `webhookScope: 'connection'`: create-or-update ONE provider endpoint
+   * subscribed to exactly `events`. Called whenever the union changes. On first
+   * create return `signingKey`; on update return the same `externalId` and omit
+   * `signingKey` to keep the stored secret. `unregister` deletes the endpoint.
+   */
+  syncWebhookEndpoint?: (
+    ctx: WebhookLifecycleContext<C> & {
+      events: string[];
+      existing?: { externalId: string; externalUri: string | null };
+    },
+  ) => Promise<WebhookRegistration>;
 }
 
-export interface ScheduleTriggerDefinition<S extends z.ZodTypeAny = z.ZodTypeAny> extends TriggerDefinitionBase<S> {
+export interface ScheduleTriggerDefinition<
+  S extends z.ZodTypeAny = z.ZodTypeAny,
+> extends TriggerDefinitionBase<S> {
   type: 'schedule';
 }
 
-export interface ManualTriggerDefinition<S extends z.ZodTypeAny = z.ZodTypeAny> extends TriggerDefinitionBase<S> {
+export interface ManualTriggerDefinition<
+  S extends z.ZodTypeAny = z.ZodTypeAny,
+> extends TriggerDefinitionBase<S> {
   type: 'manual';
 }
 
@@ -247,7 +314,10 @@ export interface PollResult<T> {
   nextCursor: string | null;
 }
 
-export interface PollingTriggerDefinition<S extends z.ZodTypeAny = z.ZodTypeAny, C = unknown> extends TriggerDefinitionBase<S> {
+export interface PollingTriggerDefinition<
+  S extends z.ZodTypeAny = z.ZodTypeAny,
+  C = unknown,
+> extends TriggerDefinitionBase<S> {
   type: 'polling';
   /** Extracts a stable dedupe id from a sample so we don't fire twice. */
   dedupeKey: (sample: z.infer<S>) => string;
@@ -256,6 +326,12 @@ export interface PollingTriggerDefinition<S extends z.ZodTypeAny = z.ZodTypeAny,
    * Fetches new items from the external API since the last cursor.
    */
   poll: (ctx: PollContext<C>) => Promise<PollResult<z.infer<S>>>;
+  /**
+   * Optional: pull recent REAL records for the builder's "Test" step, so the
+   * data picker shows actual data instead of a synthetic sample. Should return
+   * items in the same shape `poll()` emits. Falls back to the sample schema.
+   */
+  fetchSamples?: (ctx: TriggerSampleContext<C>) => Promise<unknown[]>;
 }
 
 export type TriggerDefinition<S extends z.ZodTypeAny = z.ZodTypeAny> =

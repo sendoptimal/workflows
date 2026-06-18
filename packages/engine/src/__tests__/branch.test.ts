@@ -56,7 +56,11 @@ describe('evaluateCondition', () => {
   });
 
   it('contains string', () => {
-    const cond: BranchCondition = { value: 'hello world', operator: 'contains', compareTo: 'world' };
+    const cond: BranchCondition = {
+      value: 'hello world',
+      operator: 'contains',
+      compareTo: 'world',
+    };
     expect(evaluateCondition(cond, {})).toBe(true);
   });
 
@@ -86,7 +90,11 @@ describe('evaluateCondition', () => {
   });
 
   it('resolves expressions in value', () => {
-    const cond: BranchCondition = { value: '{{ steps.n1.output.status }}', operator: 'equals', compareTo: 'ok' };
+    const cond: BranchCondition = {
+      value: '{{ steps.n1.output.status }}',
+      operator: 'equals',
+      compareTo: 'ok',
+    };
     expect(evaluateCondition(cond, { n1: { status: 'ok' } })).toBe(true);
   });
 
@@ -97,6 +105,120 @@ describe('evaluateCondition', () => {
       compareTo: '{{ steps.n1.output.status }}',
     };
     expect(evaluateCondition(cond, { n1: { status: 'ok' } })).toBe(true);
+  });
+
+  // --- Type-coercion robustness ---
+
+  it('equals coerces numeric output against a typed string', () => {
+    // Upstream number 5 vs builder-typed "5" — must match.
+    const cond: BranchCondition = {
+      value: '{{ steps.n1.output.count }}',
+      operator: 'equals',
+      compareTo: '5',
+    };
+    expect(evaluateCondition(cond, { n1: { count: 5 } })).toBe(true);
+  });
+
+  it('equals keeps plain strings case-sensitive', () => {
+    expect(evaluateCondition({ value: 'Gold', operator: 'equals', compareTo: 'gold' }, {})).toBe(
+      false,
+    );
+  });
+
+  it('equals coerces boolean against typed "true"', () => {
+    const cond: BranchCondition = {
+      value: '{{ steps.n1.output.active }}',
+      operator: 'equals',
+      compareTo: 'true',
+    };
+    expect(evaluateCondition(cond, { n1: { active: true } })).toBe(true);
+  });
+
+  it('greater_than with a typed string threshold', () => {
+    const cond: BranchCondition = {
+      value: '{{ steps.n1.output.amount }}',
+      operator: 'greater_than',
+      compareTo: '10000',
+    };
+    expect(evaluateCondition(cond, { n1: { amount: 15000 } })).toBe(true);
+  });
+
+  it('numeric comparison with non-numeric operand never matches', () => {
+    // Number('') === 0 used to make this true — it must be false now.
+    expect(evaluateCondition({ value: '', operator: 'greater_than', compareTo: '5' }, {})).toBe(
+      false,
+    );
+    expect(evaluateCondition({ value: 'abc', operator: 'less_than', compareTo: '5' }, {})).toBe(
+      false,
+    );
+  });
+
+  it('contains coerces a numeric value to string', () => {
+    expect(evaluateCondition({ value: 12345, operator: 'contains', compareTo: '234' }, {})).toBe(
+      true,
+    );
+  });
+
+  it('contains works on arrays', () => {
+    const cond: BranchCondition = {
+      value: '{{ steps.n1.output.tags }}',
+      operator: 'contains',
+      compareTo: 'vip',
+    };
+    expect(evaluateCondition(cond, { n1: { tags: ['new', 'vip'] } })).toBe(true);
+  });
+
+  it('one_of matches against a comma list (case-insensitive)', () => {
+    const cond: BranchCondition = {
+      value: 'GMAIL.com',
+      operator: 'one_of',
+      compareTo: 'gmail.com, yahoo.com',
+    };
+    expect(evaluateCondition(cond, {})).toBe(true);
+  });
+
+  it('is_empty true for empty object and array', () => {
+    expect(evaluateCondition({ value: {}, operator: 'is_empty' }, {})).toBe(true);
+    expect(evaluateCondition({ value: [], operator: 'is_empty' }, {})).toBe(true);
+  });
+
+  it('matches_regex (bare pattern and /pattern/flags)', () => {
+    expect(
+      evaluateCondition(
+        { value: 'order #42', operator: 'matches_regex', compareTo: String.raw`#\d+` },
+        {},
+      ),
+    ).toBe(true);
+    expect(
+      evaluateCondition({ value: 'ACME', operator: 'matches_regex', compareTo: '/acme/i' }, {}),
+    ).toBe(true);
+    expect(
+      evaluateCondition(
+        { value: 'nope', operator: 'matches_regex', compareTo: String.raw`#\d+` },
+        {},
+      ),
+    ).toBe(false);
+  });
+
+  it('matches_regex coerces non-string values to string', () => {
+    expect(
+      evaluateCondition(
+        { value: 12345, operator: 'matches_regex', compareTo: String.raw`^\d+$` },
+        {},
+      ),
+    ).toBe(true);
+  });
+
+  it('not_matches_regex; invalid pattern is treated as "does not match"', () => {
+    expect(
+      evaluateCondition(
+        { value: 'abc', operator: 'not_matches_regex', compareTo: String.raw`\d+` },
+        {},
+      ),
+    ).toBe(true);
+    expect(
+      evaluateCondition({ value: 'abc', operator: 'not_matches_regex', compareTo: '(' }, {}),
+    ).toBe(true);
   });
 });
 
@@ -131,21 +253,106 @@ describe('evaluateBranchPath', () => {
     };
     expect(evaluateBranchPath(path, {})).toBe(false);
   });
+
+  // --- conditionGroups (OR of ANDs) ---
+
+  it('conditionGroups: OR between groups, AND within', () => {
+    const path: BranchPath = {
+      id: 'b1',
+      name: 'Grouped',
+      conditions: [],
+      conditionGroups: [
+        {
+          id: 'g1',
+          conditions: [
+            { value: '{{ steps.n1.output.tier }}', operator: 'equals', compareTo: 'gold' },
+            { value: '{{ steps.n1.output.amount }}', operator: 'greater_than', compareTo: '100' },
+          ],
+        },
+        { id: 'g2', conditions: [{ value: '{{ steps.n1.output.vip }}', operator: 'is_true' }] },
+      ],
+      nodes: [],
+    };
+    // g1 fails (amount 50 ≤ 100) but g2 matches (vip true) → path matches.
+    expect(evaluateBranchPath(path, { n1: { tier: 'gold', amount: 50, vip: true } })).toBe(true);
+    // Neither group matches.
+    expect(evaluateBranchPath(path, { n1: { tier: 'gold', amount: 50, vip: false } })).toBe(false);
+  });
+
+  // --- Incomplete-condition gating ---
+
+  it('a blank condition row does NOT match everything', () => {
+    // The editor seeds every new path with this exact placeholder.
+    const path: BranchPath = {
+      id: 'b1',
+      name: 'Half-built',
+      conditions: [],
+      conditionGroups: [
+        { id: 'g1', conditions: [{ value: '', operator: 'equals', compareTo: '' }] },
+      ],
+      nodes: [],
+    };
+    expect(evaluateBranchPath(path, { n1: { anything: 1 } })).toBe(false);
+  });
+
+  it('an incomplete row blocks its AND group until filled in', () => {
+    const path: BranchPath = {
+      id: 'b1',
+      name: 'Partial',
+      conditions: [],
+      conditionGroups: [
+        {
+          id: 'g1',
+          conditions: [
+            { value: '{{ steps.n1.output.tier }}', operator: 'equals', compareTo: 'gold' }, // true
+            { value: '', operator: 'equals', compareTo: '' }, // not configured
+          ],
+        },
+      ],
+      nodes: [],
+    };
+    expect(evaluateBranchPath(path, { n1: { tier: 'gold' } })).toBe(false);
+  });
+
+  it('a path with zero condition rows is still a fallback', () => {
+    const path: BranchPath = {
+      id: 'b1',
+      name: 'Fallback',
+      conditions: [],
+      conditionGroups: [],
+      nodes: [],
+    };
+    expect(evaluateBranchPath(path, {})).toBe(true);
+  });
+
+  it('is_empty needs a field reference — blank left operand is dormant', () => {
+    const path: BranchPath = {
+      id: 'b1',
+      name: 'EmptyCheck',
+      conditions: [],
+      conditionGroups: [{ id: 'g1', conditions: [{ value: '', operator: 'is_empty' }] }],
+      nodes: [],
+    };
+    expect(evaluateBranchPath(path, {})).toBe(false);
+  });
 });
 
 describe('selectMatchingPaths', () => {
   const pathA: BranchPath = {
-    id: 'a', name: 'A',
+    id: 'a',
+    name: 'A',
     conditions: [{ value: 'x', operator: 'equals', compareTo: 'x' }],
     nodes: [],
   };
   const pathB: BranchPath = {
-    id: 'b', name: 'B',
+    id: 'b',
+    name: 'B',
     conditions: [{ value: 'y', operator: 'equals', compareTo: 'y' }],
     nodes: [],
   };
   const pathC: BranchPath = {
-    id: 'c', name: 'C',
+    id: 'c',
+    name: 'C',
     conditions: [{ value: 'x', operator: 'equals', compareTo: 'z' }], // false
     nodes: [],
   };
@@ -175,14 +382,46 @@ describe('runFlow — branching (router)', () => {
   const trail: string[] = [];
 
   const units = {
-    start: makeUnit({ unitKey: 'start', run: () => { trail.push('start'); return { source: 'marketing', amount: 15000 }; } }),
-    hubspot: makeUnit({ unitKey: 'hubspot', run: () => { trail.push('hubspot'); return { ok: true }; } }),
-    pipedrive: makeUnit({ unitKey: 'pipedrive', run: () => { trail.push('pipedrive'); return { ok: true }; } }),
-    slack: makeUnit({ unitKey: 'slack', run: () => { trail.push('slack'); return { ok: true }; } }),
-    done: makeUnit({ unitKey: 'done', run: () => { trail.push('done'); return {}; } }),
+    start: makeUnit({
+      unitKey: 'start',
+      run: () => {
+        trail.push('start');
+        return { source: 'marketing', amount: 15000 };
+      },
+    }),
+    hubspot: makeUnit({
+      unitKey: 'hubspot',
+      run: () => {
+        trail.push('hubspot');
+        return { ok: true };
+      },
+    }),
+    pipedrive: makeUnit({
+      unitKey: 'pipedrive',
+      run: () => {
+        trail.push('pipedrive');
+        return { ok: true };
+      },
+    }),
+    slack: makeUnit({
+      unitKey: 'slack',
+      run: () => {
+        trail.push('slack');
+        return { ok: true };
+      },
+    }),
+    done: makeUnit({
+      unitKey: 'done',
+      run: () => {
+        trail.push('done');
+        return {};
+      },
+    }),
   };
 
-  beforeEach(() => { trail.length = 0; });
+  beforeEach(() => {
+    trail.length = 0;
+  });
 
   it('first_match — executes only first matching branch, then continues', async () => {
     const graph: FlowGraph = {
@@ -209,17 +448,41 @@ describe('runFlow — branching (router)', () => {
               {
                 id: 'b-hub',
                 name: 'HubSpot',
-                conditions: [{ value: '{{ steps.n1.output.source }}', operator: 'equals', compareTo: 'marketing' }],
+                conditions: [
+                  {
+                    value: '{{ steps.n1.output.source }}',
+                    operator: 'equals',
+                    compareTo: 'marketing',
+                  },
+                ],
                 nodes: [
-                  { id: 'n-hub', packKey: 'test', packVersion: '0.1.0', unitKey: 'hubspot', inputs: {} },
+                  {
+                    id: 'n-hub',
+                    packKey: 'test',
+                    packVersion: '0.1.0',
+                    unitKey: 'hubspot',
+                    inputs: {},
+                  },
                 ],
               },
               {
                 id: 'b-pipe',
                 name: 'Pipedrive',
-                conditions: [{ value: '{{ steps.n1.output.amount }}', operator: 'greater_than', compareTo: 10000 }],
+                conditions: [
+                  {
+                    value: '{{ steps.n1.output.amount }}',
+                    operator: 'greater_than',
+                    compareTo: 10000,
+                  },
+                ],
                 nodes: [
-                  { id: 'n-pipe', packKey: 'test', packVersion: '0.1.0', unitKey: 'pipedrive', inputs: {} },
+                  {
+                    id: 'n-pipe',
+                    packKey: 'test',
+                    packVersion: '0.1.0',
+                    unitKey: 'pipedrive',
+                    inputs: {},
+                  },
                 ],
               },
             ],
@@ -274,17 +537,41 @@ describe('runFlow — branching (router)', () => {
               {
                 id: 'b-hub',
                 name: 'HubSpot',
-                conditions: [{ value: '{{ steps.n1.output.source }}', operator: 'equals', compareTo: 'marketing' }],
+                conditions: [
+                  {
+                    value: '{{ steps.n1.output.source }}',
+                    operator: 'equals',
+                    compareTo: 'marketing',
+                  },
+                ],
                 nodes: [
-                  { id: 'n-hub', packKey: 'test', packVersion: '0.1.0', unitKey: 'hubspot', inputs: {} },
+                  {
+                    id: 'n-hub',
+                    packKey: 'test',
+                    packVersion: '0.1.0',
+                    unitKey: 'hubspot',
+                    inputs: {},
+                  },
                 ],
               },
               {
                 id: 'b-pipe',
                 name: 'Pipedrive',
-                conditions: [{ value: '{{ steps.n1.output.amount }}', operator: 'greater_than', compareTo: 10000 }],
+                conditions: [
+                  {
+                    value: '{{ steps.n1.output.amount }}',
+                    operator: 'greater_than',
+                    compareTo: 10000,
+                  },
+                ],
                 nodes: [
-                  { id: 'n-pipe', packKey: 'test', packVersion: '0.1.0', unitKey: 'pipedrive', inputs: {} },
+                  {
+                    id: 'n-pipe',
+                    packKey: 'test',
+                    packVersion: '0.1.0',
+                    unitKey: 'pipedrive',
+                    inputs: {},
+                  },
                 ],
               },
               {
@@ -292,7 +579,13 @@ describe('runFlow — branching (router)', () => {
                 name: 'Slack fallback',
                 conditions: [], // always matches
                 nodes: [
-                  { id: 'n-slack', packKey: 'test', packVersion: '0.1.0', unitKey: 'slack', inputs: {} },
+                  {
+                    id: 'n-slack',
+                    packKey: 'test',
+                    packVersion: '0.1.0',
+                    unitKey: 'slack',
+                    inputs: {},
+                  },
                 ],
               },
             ],
@@ -340,7 +633,13 @@ describe('runFlow — branching (router)', () => {
                 name: 'Never',
                 conditions: [{ value: 'a', operator: 'equals', compareTo: 'b' }],
                 nodes: [
-                  { id: 'n-hub', packKey: 'test', packVersion: '0.1.0', unitKey: 'hubspot', inputs: {} },
+                  {
+                    id: 'n-hub',
+                    packKey: 'test',
+                    packVersion: '0.1.0',
+                    unitKey: 'hubspot',
+                    inputs: {},
+                  },
                 ],
               },
             ],
@@ -373,7 +672,9 @@ describe('runFlow — branching (router)', () => {
   it('branch sub-chain failure stops the entire flow', async () => {
     const failing = makeUnit({
       unitKey: 'fail',
-      run: () => { throw new Error('boom'); },
+      run: () => {
+        throw new Error('boom');
+      },
     });
 
     const graph: FlowGraph = {
@@ -393,7 +694,13 @@ describe('runFlow — branching (router)', () => {
                 name: 'Fail path',
                 conditions: [], // fallback
                 nodes: [
-                  { id: 'n-fail', packKey: 'test', packVersion: '0.1.0', unitKey: 'fail', inputs: {} },
+                  {
+                    id: 'n-fail',
+                    packKey: 'test',
+                    packVersion: '0.1.0',
+                    unitKey: 'fail',
+                    inputs: {},
+                  },
                 ],
               },
             ],

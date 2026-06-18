@@ -4,6 +4,7 @@ import type {
   StepCompletedPayload,
   StepFailedPayload,
   RunFailedPayload,
+  RunFilteredPayload,
 } from './events.js';
 
 /**
@@ -15,7 +16,7 @@ import type {
  * event-log durability contract.
  */
 
-export type RunStatus = 'queued' | 'running' | 'succeeded' | 'failed';
+export type RunStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'filtered';
 export type StepStatus = 'pending' | 'running' | 'succeeded' | 'failed';
 
 export interface RunProjection {
@@ -152,6 +153,14 @@ export function fold(events: readonly RunEvent[]): Projection {
         run.finishedAt = ev.createdAt;
         run.errorCode = p.errorCode;
         run.errorMessage = p.errorMessage;
+        run.durationMs = diffMs(run.startedAt, ev.createdAt);
+        break;
+      }
+      case 'run.filtered': {
+        // Clean stop, not an error: no errorCode/errorMessage set.
+        readPayload<RunFilteredPayload>(ev);
+        run.status = 'filtered';
+        run.finishedAt = ev.createdAt;
         run.durationMs = diffMs(run.startedAt, ev.createdAt);
         break;
       }

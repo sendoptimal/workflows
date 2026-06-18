@@ -6,6 +6,8 @@ export {
   BranchPathSchema,
   BranchesSchema,
   BranchOperator,
+  FilterSchema,
+  LoopSchema,
   JsonValueSchema,
   indexNodes,
   type FlowGraph,
@@ -15,6 +17,8 @@ export {
   type BranchCondition,
   type BranchPath,
   type Branches,
+  type Filter,
+  type Loop,
 } from './graph.js';
 
 export {
@@ -27,6 +31,7 @@ export {
   type StepFailedPayload,
   type StepRetriedPayload,
   type RunFailedPayload,
+  type RunFilteredPayload,
 } from './events.js';
 
 export { InMemoryEventStore, type EventStore } from './event-store.js';
@@ -57,5 +62,7 @@ export { runFlow, type RunFlowArgs, type RunFlowResult, type ConnectionLoader } 
 export {
   evaluateCondition,
   evaluateBranchPath,
+  evaluateGroups,
+  evaluateFilter,
   selectMatchingPaths,
 } from './branch-eval.js';

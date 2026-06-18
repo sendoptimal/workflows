@@ -45,9 +45,7 @@ async function build() {
   const app = Fastify({
     logger: {
       level: process.env.LOG_LEVEL ?? 'info',
-      ...(process.env.NODE_ENV !== 'production'
-        ? { transport: { target: 'pino-pretty' } }
-        : {}),
+      ...(process.env.NODE_ENV !== 'production' ? { transport: { target: 'pino-pretty' } } : {}),
     },
     trustProxy: true,
   }).withTypeProvider<ZodTypeProvider>();
@@ -59,7 +57,15 @@ async function build() {
   await app.register(helmet, { contentSecurityPolicy: false });
   await app.register(cors, { origin: true, credentials: true });
   await app.register(cookie);
-  await app.register(rateLimit, { max: 300, timeWindow: '1 minute' });
+  await app.register(rateLimit, {
+    max: 300,
+    timeWindow: '1 minute',
+    // The session endpoint is polled by the client (Better Auth's useSession),
+    // so a normal page-load burst must never 429 it — a false 429 makes a valid
+    // session look invalid and can trigger a redirect loop. Auth WRITE endpoints
+    // (sign-in/up) keep their limit; Better Auth also rate-limits those itself.
+    allowList: (req) => (req.url.split('?')[0] ?? '').endsWith('/api/auth/get-session'),
+  });
 
   await app.register(swagger, {
     openapi: {

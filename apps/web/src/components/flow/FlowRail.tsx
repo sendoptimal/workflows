@@ -3,6 +3,14 @@
 import { cn } from '../../lib/cn';
 import type { BranchPathDraft, NodeDraft, TestStatus } from '../../lib/flow-types';
 
+/**
+ * Every node — top-level steps AND steps nested inside a router path — renders
+ * at this single fixed width via the shared <StepCard>. Keeping one width is the
+ * whole point: a step looks identical wherever it sits in the flow. Paths fan
+ * out beside each other at the same width; many paths scroll horizontally.
+ */
+const NODE_W = 'w-[320px]';
+
 interface FlowRailProps {
   nodes: NodeDraft[];
   selectedId: string | null;
@@ -41,7 +49,7 @@ export function FlowRail({
 }: FlowRailProps) {
   if (nodes.length === 0) {
     return (
-      <div className="mx-auto flex w-full max-w-xl flex-col items-center px-6 py-16">
+      <div className="mx-auto flex w-full flex-col items-center px-6 py-16">
         <EmptyTriggerCard onClick={onAddTrigger} />
         <DataFlowArrow label="then…" muted />
         <EmptyActionCard disabled />
@@ -52,7 +60,7 @@ export function FlowRail({
   const hasTriggerOnly = nodes.length === 1 && nodes[0]?.category === 'trigger';
 
   return (
-    <div className="mx-auto flex w-full max-w-xl flex-col items-center px-6 py-10">
+    <div className="mx-auto flex w-full flex-col items-center px-6 py-10">
       {nodes.map((n, i) => {
         const isTrigger = i === 0 && n.category === 'trigger';
         const isRouter = !!n.branches;
@@ -70,7 +78,9 @@ export function FlowRail({
               status={status}
               selected={selectedId === n.id}
               iconUrl={iconByUnit?.[`${n.packKey}:${n.unitKey}`]}
-              onSelect={() => { onSelect(n.id); }}
+              onSelect={() => {
+                onSelect(n.id);
+              }}
             />
 
             {/* Branch visualization inline */}
@@ -81,6 +91,7 @@ export function FlowRail({
                 executionType={n.branches.executionType}
                 selectedId={selectedId}
                 statuses={statuses}
+                iconByUnit={iconByUnit}
                 onSelect={onSelect}
                 onAddBranch={onAddBranch}
                 onInsertInBranch={onInsertInBranch}
@@ -91,15 +102,31 @@ export function FlowRail({
             {!isLast || hasTriggerOnly ? (
               <DataFlowArrow
                 label={getArrowLabel(n, nextNode)}
-                onInsertAction={() => { onInsertAt(i + 1); }}
-                onInsertBranch={onInsertRouter ? () => { onInsertRouter(i + 1); } : undefined}
+                onInsertAction={() => {
+                  onInsertAt(i + 1);
+                }}
+                onInsertBranch={
+                  onInsertRouter
+                    ? () => {
+                        onInsertRouter(i + 1);
+                      }
+                    : undefined
+                }
               />
             ) : (
               /* After last step — still allow adding */
               <DataFlowArrow
                 label="add next step"
-                onInsertAction={() => { onInsertAt(i + 1); }}
-                onInsertBranch={onInsertRouter ? () => { onInsertRouter(i + 1); } : undefined}
+                onInsertAction={() => {
+                  onInsertAt(i + 1);
+                }}
+                onInsertBranch={
+                  onInsertRouter
+                    ? () => {
+                        onInsertRouter(i + 1);
+                      }
+                    : undefined
+                }
                 muted
               />
             )}
@@ -109,7 +136,11 @@ export function FlowRail({
 
       {/* If only trigger, show the action placeholder */}
       {hasTriggerOnly ? (
-        <EmptyActionCard onClick={() => { onInsertAt(1); }} />
+        <EmptyActionCard
+          onClick={() => {
+            onInsertAt(1);
+          }}
+        />
       ) : null}
     </div>
   );
@@ -151,7 +182,8 @@ function StepCard({
       type="button"
       onClick={onSelect}
       className={cn(
-        'group relative flex w-full items-center gap-4 rounded-xl border bg-card p-4 text-left transition-all duration-150',
+        'group relative flex items-center gap-3 rounded-xl border bg-card p-3 text-left transition-all duration-150',
+        NODE_W,
         selected
           ? 'border-primary shadow-lg ring-2 ring-ring/30 scale-[1.01]'
           : 'border-border shadow-soft hover:border-muted-foreground/30 hover:shadow-card hover:scale-[1.005]',
@@ -160,60 +192,64 @@ function StepCard({
       {/* Left: Step icon (unit logo) or numbered tile */}
       <div className="flex flex-col items-center gap-1">
         {iconUrl ? (
-          <span className="relative grid h-10 w-10 place-items-center rounded-xl bg-white ring-1 ring-border">
-            <img src={iconUrl} alt="" className="h-7 w-7 object-contain" />
+          <span className="relative grid size-9 place-items-center rounded-lg bg-white ring-1 ring-border">
+            <img src={iconUrl} alt="" className="size-6 object-contain" />
             <span className="absolute -left-1.5 -top-1.5 grid size-4 place-items-center rounded-full bg-foreground text-[9px] font-bold text-background">
               {stepNumber}
             </span>
           </span>
         ) : (
-          <span className={cn(
-            'flex h-10 w-10 items-center justify-center rounded-xl text-lg font-bold',
-            isTrigger
-              ? 'bg-orange-100 text-orange-600'
-              : isRouter
-                ? 'bg-violet-100 text-violet-600'
-                : 'bg-blue-100 text-blue-600',
-          )}>
+          <span
+            className={cn(
+              'flex size-9 items-center justify-center rounded-lg text-base font-bold',
+              isTrigger
+                ? 'bg-orange-100 text-orange-600'
+                : isRouter
+                  ? 'bg-violet-100 text-violet-600'
+                  : 'bg-blue-100 text-blue-600',
+            )}
+          >
             {stepNumber}
           </span>
         )}
-        <span className={cn(
-          'text-[9px] font-bold uppercase tracking-widest',
-          isTrigger ? 'text-orange-500' : isRouter ? 'text-violet-500' : 'text-blue-500',
-        )}>
+        <span
+          className={cn(
+            'text-[8px] font-bold uppercase tracking-widest',
+            isTrigger ? 'text-orange-500' : isRouter ? 'text-violet-500' : 'text-blue-500',
+          )}
+        >
           {isTrigger ? 'When' : isRouter ? 'If' : 'Do'}
         </span>
       </div>
 
       {/* Middle: App name + what it does */}
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2">
-          <span className="truncate text-[13px] font-bold text-foreground">
-            {node.displayName}
-          </span>
-        </div>
-        <div className="mt-0.5 flex items-center gap-2 text-xs text-muted-foreground">
+        <span className="block truncate text-[13px] font-bold text-foreground">
+          {node.displayName}
+        </span>
+        <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
           <span className="truncate">{node.packDisplayName}</span>
           <span className="text-muted-foreground/40">·</span>
-          <span className="truncate font-mono text-[11px]">{node.unitKey}</span>
+          <span className="truncate font-mono text-[10px]">{node.unitKey}</span>
         </div>
         {/* Status line */}
-        <div className="mt-1.5 flex items-center gap-2">
+        <div className="mt-1 flex items-center gap-2">
           {status === 'success' ? (
-            <span className="flex items-center gap-1 text-[11px] font-medium text-success">
+            <span className="flex items-center gap-1 text-[10px] font-medium text-success">
               <CheckIcon /> Tested & working
             </span>
           ) : status === 'error' ? (
-            <span className="flex items-center gap-1 text-[11px] font-medium text-destructive">
+            <span className="flex items-center gap-1 text-[10px] font-medium text-destructive">
               <XIcon /> Error — click to fix
             </span>
           ) : isConfigured ? (
-            <span className="text-[11px] text-muted-foreground">
-              {inputCount > 0 ? `${String(inputCount)} field${inputCount > 1 ? 's' : ''} configured` : 'Ready to test'}
+            <span className="text-[10px] text-muted-foreground">
+              {inputCount > 0
+                ? `${String(inputCount)} field${inputCount > 1 ? 's' : ''} configured`
+                : 'Ready to test'}
             </span>
           ) : (
-            <span className="text-[11px] font-medium text-warning">
+            <span className="text-[10px] font-medium text-warning">
               ⚠ Needs setup — click to configure
             </span>
           )}
@@ -221,7 +257,13 @@ function StepCard({
       </div>
 
       {/* Right: chevron */}
-      <svg className="h-5 w-5 shrink-0 text-muted-foreground/40 group-hover:text-muted-foreground" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+      <svg
+        className="size-4 shrink-0 text-muted-foreground/40 group-hover:text-muted-foreground"
+        fill="none"
+        viewBox="0 0 24 24"
+        stroke="currentColor"
+        strokeWidth={2}
+      >
         <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
       </svg>
     </button>
@@ -251,14 +293,20 @@ function DataFlowArrow({
       {/* Arrow + label + insert buttons */}
       <div className="flex items-center gap-2">
         {/* Down arrow */}
-        <svg className={cn('h-4 w-4', muted ? 'text-muted-foreground/40' : 'text-muted-foreground/60')} fill="currentColor" viewBox="0 0 16 16">
+        <svg
+          className={cn('h-4 w-4', muted ? 'text-muted-foreground/40' : 'text-muted-foreground/60')}
+          fill="currentColor"
+          viewBox="0 0 16 16"
+        >
           <path d="M8 1a.75.75 0 0 1 .75.75v10.19l2.72-2.72a.75.75 0 1 1 1.06 1.06l-4 4a.75.75 0 0 1-1.06 0l-4-4a.75.75 0 1 1 1.06-1.06l2.72 2.72V1.75A.75.75 0 0 1 8 1Z" />
         </svg>
 
-        <span className={cn(
-          'text-[11px] font-medium',
-          muted ? 'text-muted-foreground/50' : 'text-muted-foreground',
-        )}>
+        <span
+          className={cn(
+            'text-[11px] font-medium',
+            muted ? 'text-muted-foreground/50' : 'text-muted-foreground',
+          )}
+        >
           {label}
         </span>
 
@@ -300,7 +348,10 @@ function EmptyTriggerCard({ onClick }: { onClick: () => void }) {
     <button
       type="button"
       onClick={onClick}
-      className="group flex w-full items-center gap-4 rounded-xl border-2 border-dashed border-orange-200 bg-orange-50/30 p-5 text-left transition-all hover:border-orange-400 hover:bg-orange-50"
+      className={cn(
+        'group flex items-center gap-3 rounded-xl border-2 border-dashed border-orange-200 bg-orange-50/30 p-4 text-left transition-all hover:border-orange-400 hover:bg-orange-50',
+        NODE_W,
+      )}
     >
       <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-orange-100 text-orange-600">
         <svg className="h-6 w-6" fill="currentColor" viewBox="0 0 24 24">
@@ -311,14 +362,18 @@ function EmptyTriggerCard({ onClick }: { onClick: () => void }) {
         <div className="text-[9px] font-bold uppercase tracking-widest text-orange-500">
           Step 1 · When this happens…
         </div>
-        <div className="mt-1 text-sm font-semibold text-slate-800">
-          Choose a Trigger
-        </div>
+        <div className="mt-1 text-sm font-semibold text-slate-800">Choose a Trigger</div>
         <div className="mt-0.5 text-xs text-slate-500">
           Webhook, schedule, new record, email received…
         </div>
       </div>
-      <svg className="h-5 w-5 text-slate-300 transition-transform group-hover:translate-x-1 group-hover:text-orange-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+      <svg
+        className="h-5 w-5 text-slate-300 transition-transform group-hover:translate-x-1 group-hover:text-orange-400"
+        fill="none"
+        viewBox="0 0 24 24"
+        stroke="currentColor"
+        strokeWidth={2}
+      >
         <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
       </svg>
     </button>
@@ -332,40 +387,57 @@ function EmptyActionCard({ onClick, disabled }: { onClick?: () => void; disabled
       onClick={onClick}
       disabled={disabled}
       className={cn(
-        'group flex w-full items-center gap-4 rounded-xl border-2 border-dashed p-5 text-left transition-all',
+        'group flex items-center gap-3 rounded-xl border-2 border-dashed p-4 text-left transition-all',
+        NODE_W,
         disabled
           ? 'cursor-not-allowed border-border bg-muted/40 opacity-60'
           : 'border-primary/25 bg-accent/40 hover:border-primary/50 hover:bg-accent',
       )}
     >
-      <div className={cn(
-        'flex h-12 w-12 items-center justify-center rounded-xl',
-        disabled ? 'bg-muted text-muted-foreground' : 'bg-accent text-primary group-hover:bg-primary group-hover:text-primary-foreground',
-      )}>
+      <div
+        className={cn(
+          'flex h-12 w-12 items-center justify-center rounded-xl',
+          disabled
+            ? 'bg-muted text-muted-foreground'
+            : 'bg-accent text-primary group-hover:bg-primary group-hover:text-primary-foreground',
+        )}
+      >
         <PlusIcon className="h-6 w-6" />
       </div>
       <div className="flex-1">
-        <div className={cn(
-          'text-[9px] font-bold uppercase tracking-widest',
-          disabled ? 'text-muted-foreground' : 'text-primary',
-        )}>
+        <div
+          className={cn(
+            'text-[9px] font-bold uppercase tracking-widest',
+            disabled ? 'text-muted-foreground' : 'text-primary',
+          )}
+        >
           Step 2 · Then do this…
         </div>
-        <div className={cn(
-          'mt-1 text-sm font-semibold',
-          disabled ? 'text-muted-foreground' : 'text-foreground',
-        )}>
+        <div
+          className={cn(
+            'mt-1 text-sm font-semibold',
+            disabled ? 'text-muted-foreground' : 'text-foreground',
+          )}
+        >
           {disabled ? 'Choose a trigger first' : 'Add an Action'}
         </div>
-        <div className={cn(
-          'mt-0.5 text-xs',
-          disabled ? 'text-muted-foreground/60' : 'text-muted-foreground',
-        )}>
+        <div
+          className={cn(
+            'mt-0.5 text-xs',
+            disabled ? 'text-muted-foreground/60' : 'text-muted-foreground',
+          )}
+        >
           {disabled ? '' : 'Send data, transform, call an API, branch…'}
         </div>
       </div>
       {!disabled ? (
-        <svg className="h-5 w-5 text-slate-300 transition-transform group-hover:translate-x-1 group-hover:text-blue-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+        <svg
+          className="h-5 w-5 text-slate-300 transition-transform group-hover:translate-x-1 group-hover:text-blue-400"
+          fill="none"
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+          strokeWidth={2}
+        >
           <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
         </svg>
       ) : null}
@@ -381,6 +453,7 @@ interface BranchGroupProps {
   executionType: 'first_match' | 'all_match';
   selectedId: string | null;
   statuses: Record<string, TestStatus>;
+  iconByUnit?: Record<string, string>;
   onSelect: (id: string) => void;
   onAddBranch?: (routerNodeId: string) => void;
   onInsertInBranch?: (routerNodeId: string, branchId: string, index: number) => void;
@@ -392,6 +465,7 @@ function BranchGroup({
   executionType,
   selectedId,
   statuses,
+  iconByUnit,
   onSelect,
   onAddBranch,
   onInsertInBranch,
@@ -409,31 +483,32 @@ function BranchGroup({
         <span className="h-full w-0.5 rounded-full bg-border" />
       </div>
 
-      {/* Parallel paths — each runs independently, no forced convergence */}
-      <div className="relative mx-auto w-fit">
-        {/* split bar at the top only */}
-        <div className="pointer-events-none absolute inset-x-22 top-0 h-0.5 rounded-full bg-border" aria-hidden />
-
-        <div className="flex items-start justify-center gap-6">
-          {branches.map((branch) => (
-            <BranchColumn
-              key={branch.id}
-              routerNodeId={routerNodeId}
-              branch={branch}
-              selectedId={selectedId}
-              statuses={statuses}
-              onSelect={onSelect}
-              onInsertInBranch={onInsertInBranch}
-              onEditConditions={() => { onSelect(routerNodeId); }}
-            />
-          ))}
-        </div>
+      {/* Parallel paths — each runs independently, no forced convergence. Each
+          column holds full-size nodes; many paths scroll horizontally. */}
+      <div className="flex max-w-full items-start justify-start gap-5 overflow-x-auto px-1 pb-1 sm:justify-center">
+        {branches.map((branch) => (
+          <BranchColumn
+            key={branch.id}
+            routerNodeId={routerNodeId}
+            branch={branch}
+            selectedId={selectedId}
+            statuses={statuses}
+            iconByUnit={iconByUnit}
+            onSelect={onSelect}
+            onInsertInBranch={onInsertInBranch}
+            onEditConditions={() => {
+              onSelect(routerNodeId);
+            }}
+          />
+        ))}
 
         {onAddBranch ? (
           <button
             type="button"
-            onClick={() => { onAddBranch(routerNodeId); }}
-            className="absolute left-full top-6 ml-3 inline-flex -translate-y-1/2 items-center gap-1 whitespace-nowrap rounded-full border border-dashed border-violet-200 bg-card px-2.5 py-1 text-[10px] font-semibold text-violet-500 transition-colors hover:border-violet-400 hover:text-violet-700"
+            onClick={() => {
+              onAddBranch(routerNodeId);
+            }}
+            className="mt-4 inline-flex shrink-0 items-center gap-1 self-start whitespace-nowrap rounded-full border border-dashed border-violet-200 bg-card px-2.5 py-1.5 text-[10px] font-semibold text-violet-500 transition-colors hover:border-violet-400 hover:text-violet-700"
           >
             <PlusIcon className="h-2.5 w-2.5" /> Add path
           </button>
@@ -448,6 +523,7 @@ interface BranchColumnProps {
   branch: BranchPathDraft;
   selectedId: string | null;
   statuses: Record<string, TestStatus>;
+  iconByUnit?: Record<string, string>;
   onSelect: (id: string) => void;
   onInsertInBranch?: (routerNodeId: string, branchId: string, index: number) => void;
   onEditConditions: () => void;
@@ -463,15 +539,19 @@ function BranchColumn({
   branch,
   selectedId,
   statuses,
+  iconByUnit,
   onSelect,
   onInsertInBranch,
   onEditConditions,
 }: BranchColumnProps) {
   const isFallback = branch.conditions.length === 0;
   return (
-    <div className="relative flex w-48 flex-col pt-4 pb-0">
+    <div className={cn('relative flex shrink-0 flex-col pt-4 pb-0', NODE_W)}>
       {/* top tick → split bar */}
-      <span className="absolute left-1/2 top-0 h-4 w-0.5 -translate-x-1/2 rounded-full bg-border" aria-hidden />
+      <span
+        className="absolute left-1/2 top-0 h-4 w-0.5 -translate-x-1/2 rounded-full bg-border"
+        aria-hidden
+      />
 
       {/* condition header (click to edit conditions on the router) */}
       <button
@@ -495,42 +575,44 @@ function BranchColumn({
         </span>
       </button>
 
-      {/* step chain */}
+      {/* step chain — full-size nodes, identical to top-level steps */}
       <div className="flex flex-col items-center">
         {branch.nodes.length === 0 ? (
           <button
             type="button"
-            onClick={() => { onInsertInBranch?.(routerNodeId, branch.id, 0); }}
-            className="w-full rounded-lg border border-dashed border-border px-2 py-2 text-[10px] text-muted-foreground transition-colors hover:border-primary/40 hover:text-primary"
+            onClick={() => {
+              onInsertInBranch?.(routerNodeId, branch.id, 0);
+            }}
+            className={cn(
+              'rounded-xl border border-dashed border-border py-6 text-xs text-muted-foreground transition-colors hover:border-primary/40 hover:bg-accent/40 hover:text-primary',
+              NODE_W,
+            )}
           >
             + Add step
           </button>
         ) : (
           branch.nodes.map((child, ci) => (
             <div key={child.id} className="group/step flex w-full flex-col items-center">
-              {ci > 0 ? <span className="h-2 w-0.5 rounded-full bg-border" aria-hidden /> : null}
+              {ci > 0 ? <span className="h-3 w-0.5 rounded-full bg-border" aria-hidden /> : null}
+              <StepCard
+                node={child}
+                stepNumber={ci + 1}
+                isTrigger={false}
+                isRouter={!!child.branches}
+                status={statuses[child.id] ?? 'untested'}
+                selected={selectedId === child.id}
+                iconUrl={iconByUnit?.[`${child.packKey}:${child.unitKey}`]}
+                onSelect={() => {
+                  onSelect(child.id);
+                }}
+              />
               <button
                 type="button"
-                onClick={() => { onSelect(child.id); }}
-                className={cn(
-                  'flex w-full items-center gap-1.5 rounded-lg border px-2 py-1.5 text-left text-[11px] transition-colors',
-                  selectedId === child.id
-                    ? 'border-primary bg-accent shadow-soft'
-                    : 'border-border bg-card hover:border-muted-foreground/30',
-                )}
-              >
-                <span className="grid size-4 shrink-0 place-items-center rounded bg-muted text-[8px] font-bold text-muted-foreground">
-                  {ci + 1}
-                </span>
-                <span className="min-w-0 flex-1 truncate font-medium text-foreground">{child.displayName}</span>
-                {statuses[child.id] === 'success' ? <CheckIcon className="h-3 w-3 shrink-0 text-success" /> : null}
-                {statuses[child.id] === 'error' ? <XIcon className="h-3 w-3 shrink-0 text-destructive" /> : null}
-              </button>
-              <button
-                type="button"
-                onClick={() => { onInsertInBranch?.(routerNodeId, branch.id, ci + 1); }}
+                onClick={() => {
+                  onInsertInBranch?.(routerNodeId, branch.id, ci + 1);
+                }}
                 aria-label="Insert step"
-                className="mt-1 inline-flex size-4 items-center justify-center rounded-full border border-border bg-card text-muted-foreground/50 opacity-0 transition-opacity hover:border-primary/40 hover:text-primary focus:opacity-100 group-hover/step:opacity-100"
+                className="mt-1.5 inline-flex size-5 items-center justify-center rounded-full border border-border bg-card text-muted-foreground/50 opacity-0 transition-opacity hover:border-primary/40 hover:text-primary focus:opacity-100 group-hover/step:opacity-100"
               >
                 <PlusIcon className="h-2.5 w-2.5" />
               </button>
@@ -538,7 +620,6 @@ function BranchColumn({
           ))
         )}
       </div>
-
     </div>
   );
 }
@@ -571,7 +652,14 @@ function XIcon({ className }: { className?: string }) {
 
 function BranchIcon() {
   return (
-    <svg className="h-3 w-3" fill="none" viewBox="0 0 12 12" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+    <svg
+      className="h-3 w-3"
+      fill="none"
+      viewBox="0 0 12 12"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+    >
       <path d="M6 1v4M6 5L3 8M6 5l3 3M3 8v3M9 8v3" />
     </svg>
   );

@@ -21,10 +21,16 @@ export interface ResolvedUnit {
   packVersion: string;
   unitKey: string;
   unitVersion: number;
-  inputs: AnyUnitDefinition extends UnitDefinition ? UnitDefinition['inputs'] : VersionImpl['inputs'];
-  outputs: AnyUnitDefinition extends UnitDefinition ? UnitDefinition['outputs'] : VersionImpl['outputs'];
+  inputs: AnyUnitDefinition extends UnitDefinition
+    ? UnitDefinition['inputs']
+    : VersionImpl['inputs'];
+  outputs: AnyUnitDefinition extends UnitDefinition
+    ? UnitDefinition['outputs']
+    : VersionImpl['outputs'];
   /** Untyped at this layer; the engine narrows when invoking. */
   run: (ctx: unknown) => Promise<unknown>;
+  /** Unit-declared default retry policy for its step (flow author can override). */
+  retry?: { maxAttempts: number; backoffMs?: number };
   source: AnyUnitDefinition;
 }
 
@@ -80,7 +86,8 @@ export class UnitRegistry {
   }
 
   listUnits(): { packKey: string; packVersion: string; unitKey: string; defaultVersion: number }[] {
-    const out: { packKey: string; packVersion: string; unitKey: string; defaultVersion: number }[] = [];
+    const out: { packKey: string; packVersion: string; unitKey: string; defaultVersion: number }[] =
+      [];
     for (const versions of this.packs.values()) {
       for (const entry of versions.values()) {
         for (const u of entry.pack.units) {
@@ -113,13 +120,21 @@ export class UnitRegistry {
    * Returns all polling triggers from all packs. The poller worker uses this
    * to call `trigger.poll()` when a scheduled poll job fires.
    */
-  listPollingTriggers(): { packKey: string; packVersion: string; trigger: PollingTriggerDefinition }[] {
+  listPollingTriggers(): {
+    packKey: string;
+    packVersion: string;
+    trigger: PollingTriggerDefinition;
+  }[] {
     const out: { packKey: string; packVersion: string; trigger: PollingTriggerDefinition }[] = [];
     for (const versions of this.packs.values()) {
       for (const entry of versions.values()) {
         for (const t of entry.pack.triggers ?? []) {
           if (t.type === 'polling') {
-            out.push({ packKey: entry.pack.key, packVersion: entry.pack.version, trigger: t as PollingTriggerDefinition });
+            out.push({
+              packKey: entry.pack.key,
+              packVersion: entry.pack.version,
+              trigger: t as PollingTriggerDefinition,
+            });
           }
         }
       }
@@ -152,7 +167,10 @@ export class UnitRegistry {
     const entry = packs.get(packVersion);
     if (!entry) throw new UnitRegistryError(`pack "${packKey}@${packVersion}" not found`);
     const def = entry.pack.units.find((u) => u.key === unitKey);
-    if (!def) throw new UnitRegistryError(`unit "${unitKey}" not found in pack "${packKey}@${packVersion}"`);
+    if (!def)
+      throw new UnitRegistryError(
+        `unit "${unitKey}" not found in pack "${packKey}@${packVersion}"`,
+      );
 
     if (isVersionedUnitDefinition(def)) {
       return resolveVersioned(entry.pack, def, unitVersion);
@@ -180,7 +198,9 @@ function resolveSingle(
   const supported = Array.isArray(def.version) ? def.version : [def.version];
   const target = requested ?? defaultVersionOf(def);
   if (!supported.includes(target)) {
-    throw new UnitRegistryError(`unit "${def.key}" v${String(target)} not supported (have ${supported.join(',')})`);
+    throw new UnitRegistryError(
+      `unit "${def.key}" v${String(target)} not supported (have ${supported.join(',')})`,
+    );
   }
   return {
     packKey: pack.key,
@@ -190,6 +210,7 @@ function resolveSingle(
     inputs: def.inputs,
     outputs: def.outputs,
     run: def.run as (ctx: unknown) => Promise<unknown>,
+    ...(def.retry ? { retry: def.retry } : {}),
     source: def,
   };
 }
@@ -214,6 +235,7 @@ function resolveVersioned(
     inputs: impl.inputs,
     outputs: impl.outputs,
     run: impl.run as (ctx: unknown) => Promise<unknown>,
+    ...(impl.retry ? { retry: impl.retry } : {}),
     source: def,
   };
 }

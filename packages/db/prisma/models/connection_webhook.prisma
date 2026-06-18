@@ -1,0 +1,31 @@
+// Shared inbound webhook endpoint — ONE provider endpoint per (connection, env)
+// for providers that deliver many event types to a single account-level endpoint
+// (e.g. Stripe). The platform registers one endpoint subscribed to the union of
+// events across all of that connection's webhook triggers, then fans inbound
+// deliveries out to the matching Trigger rows by event type.
+//
+// Providers that register one endpoint per event keep using Trigger.publicId
+// directly (isolated scope) — this table is only for `webhookScope: 'connection'`.
+model ConnectionWebhook {
+  id           String   @id @default(uuid()) @db.Uuid
+  orgId        String   @db.Uuid
+  projectId    String   @db.Uuid
+  connectionId String   @db.Uuid
+  env          String // 'test' | 'live'
+  packKey      String
+  packVersion  String
+  // 256-bit unguessable id used in /hooks/:publicId — the shared ingress credential.
+  publicId     String   @unique
+  // KEK-encrypted provider signing key, passed to the pack's verify().
+  hmacSecret   Bytes?
+  // Provider endpoint handles — needed to UPDATE the event set and DELETE it.
+  externalId   String?
+  externalUri  String?
+  // Union of provider event names this endpoint is currently subscribed to.
+  enabledEvents String[]
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([connectionId, env])
+  @@index([orgId])
+}

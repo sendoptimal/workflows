@@ -1,0 +1,17 @@
+# Copy to terraform.tfvars and fill in. Do NOT commit terraform.tfvars.
+
+aws_region    = "us-east-1"
+image_tag     = "dev"
+instance_type = "t3.small"
+
+# Single instance by default. Raise max_size to load-test scaling.
+min_size = 1
+max_size = 1
+
+web_origin = "http://localhost:3000"
+
+# ---- Upstash Redis / Neon Postgres (dev databases) ----
+redis_url          = "rediss://default:<password>@<endpoint>.upstash.io:6379"
+database_url       = "postgres://<user>:<password>@<host>.neon.tech/<db>?sslmode=require"
+ncb_kek            = "<base64-encoded-32-byte-key>"
+better_auth_secret = "<random-long-string>"

@@ -8,13 +8,16 @@ function calendlySig(key: string, t: string, body: string): string {
 
 function getVerify() {
   const def = inviteeCreated;
-  if (def.type !== 'webhook' || !def.verify) throw new Error('expected a webhook trigger with verify()');
+  if (def.type !== 'webhook' || !def.verify)
+    throw new Error('expected a webhook trigger with verify()');
   return def.verify;
 }
 
 describe('Calendly webhook verify()', () => {
   const key = 'sk_test_signing_key';
-  const t = '1700000000';
+  // Current time — verify() now enforces a 300s replay tolerance, so a fixed
+  // historical timestamp would be rejected as stale.
+  const t = String(Math.floor(Date.now() / 1000));
   const body = JSON.stringify({ event: 'invitee.created', payload: { email: 'a@b.com' } });
   const verify = getVerify();
 
@@ -62,8 +65,20 @@ describe('Calendly webhook verify()', () => {
   });
 
   it('rejects when the header is missing', () => {
+    expect(verify({ rawBody: new TextEncoder().encode(body), headers: {}, signingKey: key })).toBe(
+      false,
+    );
+  });
+
+  it('rejects a stale timestamp (replay protection)', () => {
+    const stale = '1700000000'; // Nov 2023 — well outside the 300s tolerance
+    const sig = calendlySig(key, stale, body);
     expect(
-      verify({ rawBody: new TextEncoder().encode(body), headers: {}, signingKey: key }),
+      verify({
+        rawBody: new TextEncoder().encode(body),
+        headers: { 'calendly-webhook-signature': `t=${stale},v1=${sig}` },
+        signingKey: key,
+      }),
     ).toBe(false);
   });
 });

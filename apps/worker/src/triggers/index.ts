@@ -12,24 +12,27 @@
  *   deduplicates, and fans out to `ncb.runs` per new item.
  */
 import { randomUUID } from 'node:crypto';
-import { Queue, Worker, type ConnectionOptions, type Processor } from 'bullmq';
+import { Worker, type ConnectionOptions, type Processor } from 'bullmq';
 import {
-  RUN_QUEUE_NAME,
+  TRIGGER_QUEUE_NAME,
+  TRIGGER_JOB_NAME,
+  triggerSchedulerId,
+  createTriggerQueue,
+  createRunQueue,
   type RunJobData,
+  type TriggerJobData,
 } from '@ncb/engine/bullmq';
-import { FlowGraphSchema } from '@ncb/engine';
-import { POLL_QUEUE_NAME, type PollJobData } from './poll-processor.js';
+import { FlowGraphSchema, type FlowGraph } from '@ncb/engine';
+import { createPollQueue, type PollJobData } from './poll-processor.js';
 
-export const TRIGGER_QUEUE_NAME = 'ncb.triggers';
-
-export interface TriggerJobData {
-  triggerId: string;
-  kind: 'schedule' | 'polling';
-}
+// Re-export the single-sourced trigger queue primitives so existing importers
+// (and tests) keep working after these moved to `@ncb/engine/bullmq`.
+export { TRIGGER_QUEUE_NAME, createTriggerQueue, type TriggerJobData };
 
 export interface TriggerRecord {
   id: string;
   orgId: string;
+  projectId: string;
   flowId: string;
   env: 'test' | 'live';
   status: 'active' | 'paused' | 'error';
@@ -50,6 +53,32 @@ export interface DeploymentRecord {
   graph: unknown;
 }
 
+/** Resolve the full run-context fields from a trigger + its deployment. */
+function buildRunJobData(args: {
+  runId: string;
+  trigger: TriggerRecord;
+  dep: DeploymentRecord;
+  graph: FlowGraph;
+  triggerInput: unknown;
+}): RunJobData {
+  const { runId, trigger, dep, graph, triggerInput } = args;
+  return {
+    runId,
+    orgId: trigger.orgId,
+    // projectId/flowVersionId/triggerId/env let the run persist its event
+    // history to the DB store instead of falling back to in-memory (which
+    // silently drops run history for trigger- and poll-fired runs).
+    projectId: trigger.projectId,
+    flowId: trigger.flowId,
+    flowVersionId: dep.flowVersionId,
+    triggerId: trigger.id,
+    env: trigger.env,
+    graph,
+    triggerInput,
+    mode: trigger.env === 'live' ? 'live' : 'test',
+  };
+}
+
 /**
  * Minimal surface the scheduler needs from `@ncb/db`. Tests pass a stub; the
  * real worker passes thin wrappers around `getPrismaClient()`.
@@ -60,8 +89,24 @@ export interface TriggerStore {
   resolveDeployment(flowId: string, env: 'test' | 'live'): Promise<DeploymentRecord | null>;
 }
 
-export function createTriggerQueue(connection: ConnectionOptions): Queue<TriggerJobData> {
-  return new Queue<TriggerJobData>(TRIGGER_QUEUE_NAME, { connection });
+/**
+ * Minimal slice of BullMQ's `Queue` that `syncSchedulers` needs. A real
+ * `Queue<TriggerJobData>` satisfies this structurally; tests pass a fake so the
+ * registration + prune logic can be exercised without Redis.
+ */
+export interface SchedulerQueue {
+  upsertJobScheduler(
+    id: string,
+    repeat: { pattern?: string; tz?: string; every?: number },
+    template: { name: string; data: TriggerJobData },
+  ): Promise<unknown>;
+  getJobSchedulers(
+    start?: number,
+    end?: number,
+    asc?: boolean,
+  ): Promise<{ key?: string; id?: string | null }[]>;
+  removeJobScheduler(id: string): Promise<unknown>;
+  close(): Promise<unknown>;
 }
 
 export interface MountSchedulerOpts {
@@ -69,6 +114,8 @@ export interface MountSchedulerOpts {
   store: TriggerStore;
   /** Test seam — defaults to console.warn. */
   log?: (msg: string, meta?: Record<string, unknown>) => void;
+  /** Test seam — defaults to the real BullMQ trigger queue. */
+  createQueue?: () => SchedulerQueue;
 }
 
 /**
@@ -80,32 +127,76 @@ export async function syncSchedulers(opts: MountSchedulerOpts): Promise<{
   scheduledCount: number;
   pollingCount: number;
 }> {
-  const queue = createTriggerQueue(opts.connection);
+  const queue: SchedulerQueue = opts.createQueue
+    ? opts.createQueue()
+    : createTriggerQueue(opts.connection);
   const log = opts.log ?? ((msg, meta) => console.warn(`[scheduler] ${msg}`, meta ?? {}));
   let scheduledCount = 0;
   let pollingCount = 0;
+  let failedCount = 0;
+  let prunedCount = 0;
   try {
     const triggers = await opts.store.listTimeBasedTriggers();
+    // Ids we WANT to have a scheduler for after this sync — used to prune below.
+    const wanted = new Set<string>();
     for (const t of triggers) {
       if (t.status !== 'active') continue;
-      const data: TriggerJobData = { triggerId: t.id, kind: t.type === 'polling' ? 'polling' : 'schedule' };
-      if (t.type === 'schedule' && t.cronExpression) {
-        await queue.upsertJobScheduler(
-          `trigger:${t.id}`,
-          { pattern: t.cronExpression, tz: t.timezone ?? undefined },
-          { name: 'trigger.fire', data },
-        );
-        scheduledCount += 1;
-      } else if (t.type === 'polling' && t.pollIntervalSec && t.pollIntervalSec > 0) {
-        await queue.upsertJobScheduler(
-          `trigger:${t.id}`,
-          { every: t.pollIntervalSec * 1000 },
-          { name: 'trigger.fire', data },
-        );
-        pollingCount += 1;
+      const data: TriggerJobData = {
+        triggerId: t.id,
+        kind: t.type === 'polling' ? 'polling' : 'schedule',
+      };
+      // Isolate each trigger: a single bad cron/timezone must not abort the
+      // registration of every OTHER schedule. BullMQ throws synchronously on an
+      // invalid pattern/tz, so we catch per-item and keep going.
+      try {
+        if (t.type === 'schedule' && t.cronExpression) {
+          await queue.upsertJobScheduler(
+            triggerSchedulerId(t.id),
+            { pattern: t.cronExpression, tz: t.timezone ?? undefined },
+            { name: TRIGGER_JOB_NAME, data },
+          );
+          wanted.add(triggerSchedulerId(t.id));
+          scheduledCount += 1;
+        } else if (t.type === 'polling' && t.pollIntervalSec && t.pollIntervalSec > 0) {
+          await queue.upsertJobScheduler(
+            triggerSchedulerId(t.id),
+            { every: t.pollIntervalSec * 1000 },
+            { name: TRIGGER_JOB_NAME, data },
+          );
+          wanted.add(triggerSchedulerId(t.id));
+          pollingCount += 1;
+        }
+      } catch (err) {
+        failedCount += 1;
+        log(`failed to register trigger ${t.id} (skipped): ${String(err)}`, {
+          triggerId: t.id,
+          cron: t.cronExpression,
+          tz: t.timezone,
+        });
       }
     }
-    log(`synced ${String(scheduledCount)} schedule trigger(s), ${String(pollingCount)} polling trigger(s)`);
+
+    // Prune orphaned schedulers: repeatable jobs whose trigger is gone, paused,
+    // or no longer time-based. Without this, deleting/pausing a flow (or an API
+    // that couldn't reach Redis to remove the schedule) leaves a job firing
+    // forever. Best-effort — never let pruning abort the boot.
+    try {
+      const existing = await queue.getJobSchedulers(0, -1);
+      for (const s of existing) {
+        const id = s.key ?? s.id;
+        if (typeof id === 'string' && id.startsWith('trigger:') && !wanted.has(id)) {
+          await queue.removeJobScheduler(id);
+          prunedCount += 1;
+        }
+      }
+    } catch (err) {
+      log(`scheduler prune failed (continuing): ${String(err)}`);
+    }
+
+    log(
+      `synced ${String(scheduledCount)} schedule, ${String(pollingCount)} polling` +
+        ` (${String(failedCount)} failed, ${String(prunedCount)} pruned)`,
+    );
   } finally {
     await queue.close();
   }
@@ -166,13 +257,13 @@ export async function processTriggerJob(
   const parsed = FlowGraphSchema.safeParse(dep.graph);
   if (!parsed.success) return { kind: 'bad-graph', detail: parsed.error.message };
   const runId = deps.runId ? deps.runId() : randomUUID();
-  const payload: RunJobData = {
+  const payload = buildRunJobData({
     runId,
-    orgId: t.orgId,
+    trigger: t,
+    dep,
     graph: parsed.data,
     triggerInput: null,
-    mode: t.env === 'live' ? 'live' : 'test',
-  };
+  });
   await deps.runs.add('run.execute', payload, { jobId: runId });
   return { kind: 'enqueued', runId };
 }
@@ -183,8 +274,10 @@ export async function processTriggerJob(
  */
 export function mountTriggerWorker(opts: MountTriggerWorkerOpts): Worker<TriggerJobData> {
   const log = opts.log ?? ((msg, meta) => console.warn(`[trigger-worker] ${msg}`, meta ?? {}));
-  const runQueue = new Queue<RunJobData>(RUN_QUEUE_NAME, { connection: opts.connection });
-  const pollQueue = new Queue<PollJobData>(POLL_QUEUE_NAME, { connection: opts.connection });
+  // Use the shared factories so downstream run/poll jobs inherit retry +
+  // bounded-retention defaults rather than the bare BullMQ behaviour.
+  const runQueue = createRunQueue(opts.connection);
+  const pollQueue = createPollQueue(opts.connection);
 
   const processor: Processor<TriggerJobData> = async (job) => {
     const outcome = await processTriggerJob(job.data, {
@@ -198,6 +291,13 @@ export function mountTriggerWorker(opts: MountTriggerWorkerOpts): Worker<Trigger
   const worker = new Worker<TriggerJobData>(TRIGGER_QUEUE_NAME, processor, {
     connection: opts.connection,
     concurrency: opts.concurrency ?? 4,
+    maxStalledCount: 2,
+  });
+  worker.on('failed', (job, err) => {
+    log(`job failed trigger=${job?.data.triggerId ?? '?'}: ${String(err)}`);
+  });
+  worker.on('error', (err) => {
+    log(`worker error: ${String(err)}`);
   });
   worker.on('closing', () => {
     void runQueue.close();

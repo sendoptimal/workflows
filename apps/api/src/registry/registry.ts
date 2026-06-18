@@ -22,11 +22,17 @@ export interface ResolvedUnit {
   packVersion: string;
   unitKey: string;
   unitVersion: number;
-  inputs: AnyUnitDefinition extends UnitDefinition ? UnitDefinition['inputs'] : VersionImpl['inputs'];
-  outputs: AnyUnitDefinition extends UnitDefinition ? UnitDefinition['outputs'] : VersionImpl['outputs'];
+  inputs: AnyUnitDefinition extends UnitDefinition
+    ? UnitDefinition['inputs']
+    : VersionImpl['inputs'];
+  outputs: AnyUnitDefinition extends UnitDefinition
+    ? UnitDefinition['outputs']
+    : VersionImpl['outputs'];
   run: (ctx: unknown) => Promise<unknown>;
   /** Per-field dynamic dropdown loaders (keyed by input field name), if any. */
   loadOptions?: Record<string, LoadOptionsFn>;
+  /** Unit-declared default retry policy for its step (flow author can override). */
+  retry?: { maxAttempts: number; backoffMs?: number };
   source: AnyUnitDefinition;
 }
 
@@ -101,7 +107,7 @@ export class UnitRegistry {
               packDisplayName: entry.pack.displayName,
               unitKey: t.key,
               displayName: t.displayName,
-              description: undefined,
+              description: t.description,
               category: 'trigger',
               defaultVersion: 1,
               iconUrl: t.iconUrl ?? entry.pack.iconUrl,
@@ -124,7 +130,10 @@ export class UnitRegistry {
     const entry = packs.get(packVersion);
     if (!entry) throw new UnitRegistryError(`pack "${packKey}@${packVersion}" not found`);
     const def = entry.pack.units.find((u) => u.key === unitKey);
-    if (!def) throw new UnitRegistryError(`unit "${unitKey}" not found in pack "${packKey}@${packVersion}"`);
+    if (!def)
+      throw new UnitRegistryError(
+        `unit "${unitKey}" not found in pack "${packKey}@${packVersion}"`,
+      );
 
     if (isVersionedUnitDefinition(def)) {
       return resolveVersioned(entry.pack, def, unitVersion);
@@ -203,7 +212,9 @@ function resolveSingle(
   const supported = Array.isArray(def.version) ? def.version : [def.version];
   const target = requested ?? defaultVersionOf(def);
   if (!supported.includes(target)) {
-    throw new UnitRegistryError(`unit "${def.key}" v${String(target)} not supported (have ${supported.join(',')})`);
+    throw new UnitRegistryError(
+      `unit "${def.key}" v${String(target)} not supported (have ${supported.join(',')})`,
+    );
   }
   return {
     packKey: pack.key,
@@ -214,6 +225,7 @@ function resolveSingle(
     outputs: def.outputs,
     run: def.run as (ctx: unknown) => Promise<unknown>,
     ...(def.loadOptions ? { loadOptions: def.loadOptions as Record<string, LoadOptionsFn> } : {}),
+    ...(def.retry ? { retry: def.retry } : {}),
     source: def,
   };
 }
@@ -239,6 +251,7 @@ function resolveVersioned(
     outputs: impl.outputs,
     run: impl.run as (ctx: unknown) => Promise<unknown>,
     ...(impl.loadOptions ? { loadOptions: impl.loadOptions as Record<string, LoadOptionsFn> } : {}),
+    ...(impl.retry ? { retry: impl.retry } : {}),
     source: def,
   };
 }

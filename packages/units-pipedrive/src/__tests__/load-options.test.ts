@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import type { LoadOptionsFn, SafeFetchResponse } from '@ncb/sdk';
+import type { SafeFetchResponse } from '@ncb/sdk';
 import { createDeal } from '../units.js';
 
 function fakeFetch(json: unknown): SafeFetchResponse {
@@ -14,7 +14,7 @@ function fakeFetch(json: unknown): SafeFetchResponse {
 
 describe('Pipedrive createDeal loadOptions.pipeline_id', () => {
   it('maps the pipelines API response to {label,value} options', async () => {
-    const loader = createDeal.loadOptions?.pipeline_id as LoadOptionsFn | undefined;
+    const loader = createDeal.loadOptions?.pipeline_id;
     expect(loader).toBeTypeOf('function');
     const options = await loader!({
       connection: { accessToken: 'tok' },

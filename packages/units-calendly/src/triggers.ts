@@ -1,6 +1,6 @@
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
-import { defineTrigger } from '@ncb/sdk';
+import { assertOk, defineTrigger, getAccessToken, verifyStripeSignature } from '@ncb/sdk';
 import type {
   LoadOptionsContext,
   OptionItem,
@@ -20,10 +20,7 @@ interface CalendlyAuth {
 }
 
 function requireToken(connection: unknown): string {
-  const conn = connection as { accessToken?: string } | null | undefined;
-  const token = conn?.accessToken;
-  if (!token) throw new Error('Calendly account not connected. Go to Setup and connect your account.');
-  return token;
+  return getAccessToken(connection);
 }
 
 const CALENDLY_API = 'https://api.calendly.com';
@@ -32,13 +29,10 @@ const MANAGE_SCOPES = ['default'] as const;
 // ─── Shared input: Event Type filter ─────────────────────────────────────────
 
 const withEventTypeFilter = z.object({
-  event_type_uri: z
-    .string()
-    .optional()
-    .meta({
-      title: 'Event Type',
-      description: 'Only trigger for this event type. Leave empty for all types.',
-    }),
+  event_type_uri: z.string().optional().meta({
+    title: 'Event Type',
+    description: 'Only trigger for this event type. Leave empty for all types.',
+  }),
 });
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -49,12 +43,31 @@ async function resolveOrg(ctx: WebhookLifecycleContext<CalendlyAuth>): Promise<s
   const fromRaw = ctx.connection.raw?.organization;
   if (typeof fromRaw === 'string' && fromRaw) return fromRaw;
   const res = await ctx.fetch(`${CALENDLY_API}/users/me`, {
-    headers: { Authorization: `Bearer ${ctx.connection.accessToken}` },
+    headers: { Authorization: `Bearer ${getAccessToken(ctx.connection)}` },
   });
   const body = await res.json<{ resource?: { current_organization?: string } }>();
   const org = body.resource?.current_organization;
   if (!org) throw new Error('Calendly: could not resolve current_organization');
   return org;
+}
+
+/**
+ * Resolve the connected user's URI for a `user`-scoped webhook subscription.
+ * Calendly's token response includes `owner` (the user URI); fall back to
+ * /users/me. Used by the org→user scope fallback in makeRegister.
+ */
+async function resolveUser(ctx: WebhookLifecycleContext<CalendlyAuth>): Promise<string> {
+  const fromMeta = ctx.connectionMeta.currentUser;
+  if (typeof fromMeta === 'string' && fromMeta) return fromMeta;
+  const fromRaw = ctx.connection.raw?.owner;
+  if (typeof fromRaw === 'string' && fromRaw) return fromRaw;
+  const res = await ctx.fetch(`${CALENDLY_API}/users/me`, {
+    headers: { Authorization: `Bearer ${getAccessToken(ctx.connection)}` },
+  });
+  const body = await res.json<{ resource?: { uri?: string } }>();
+  const uri = body.resource?.uri;
+  if (!uri) throw new Error('Calendly: could not resolve current user URI');
+  return uri;
 }
 
 async function resolveOrgForSamples(
@@ -65,14 +78,20 @@ async function resolveOrgForSamples(
   if (typeof fromRaw === 'string' && fromRaw) return fromRaw;
   // SafeFetch auto-throws on 401 — propagate so the test panel shows the real error
   const res = await ctx.fetch(`${CALENDLY_API}/users/me`, { headers: auth });
-  if (res.status === 403) throw new Error('Calendly API access denied. Your account may need a paid plan for API access.');
+  if (res.status === 403)
+    throw new Error(
+      'Calendly API access denied. Your account may need a paid plan for API access.',
+    );
   if (res.status < 200 || res.status >= 300) {
     const text = await res.text();
     throw new Error(`Calendly /users/me failed (${String(res.status)}): ${text.slice(0, 200)}`);
   }
   const body = await res.json<{ resource?: { current_organization?: string } }>();
   const org = body.resource?.current_organization ?? null;
-  if (!org) throw new Error('Calendly: current_organization not found. Reconnect your Calendly account to refresh the token.');
+  if (!org)
+    throw new Error(
+      'Calendly: current_organization not found. Reconnect your Calendly account to refresh the token.',
+    );
   return org;
 }
 
@@ -82,24 +101,35 @@ function makeRegister(calendlyEvent: string) {
   return async (ctx: WebhookLifecycleContext<CalendlyAuth>): Promise<WebhookRegistration> => {
     const organization = await resolveOrg(ctx);
     const signingKey = randomBytes(32).toString('hex');
-    const res = await ctx.fetch(`${CALENDLY_API}/webhook_subscriptions`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${ctx.connection.accessToken}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        url: ctx.callbackUrl,
-        events: [calendlyEvent],
-        organization,
-        scope: 'organization',
-        signing_key: signingKey,
-      }),
-    });
-    if (res.status < 200 || res.status >= 300) {
-      const text = await res.text();
-      throw new Error(`Calendly webhook create failed (${String(res.status)}): ${text.slice(0, 300)}`);
+    // routing_form_submission.created only supports organization scope.
+    const orgOnly = calendlyEvent === 'routing_form_submission.created';
+
+    const create = (scope: 'organization' | 'user', user?: string) =>
+      ctx.fetch(`${CALENDLY_API}/webhook_subscriptions`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${getAccessToken(ctx.connection)}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          url: ctx.callbackUrl,
+          events: [calendlyEvent],
+          organization,
+          scope,
+          signing_key: signingKey,
+          ...(user ? { user } : {}),
+        }),
+      });
+
+    // Organization-scoped subscriptions require an Owner/Admin token. A regular
+    // member gets 403 — fall back to a user-scoped subscription so the trigger
+    // still works for non-admins instead of silently failing to register.
+    let res = await create('organization');
+    if (res.status === 403 && !orgOnly) {
+      const user = await resolveUser(ctx);
+      res = await create('user', user);
     }
+    await assertOk(res, { provider: 'Calendly', action: 'create webhook subscription' });
     const body = await res.json<{ resource?: { uri?: string } }>();
     const uri = body.resource?.uri;
     if (!uri) throw new Error('Calendly: webhook subscription response missing resource.uri');
@@ -113,35 +143,34 @@ async function unregister(
   const uri = ctx.externalUri ?? ctx.externalId;
   const res = await ctx.fetch(uri, {
     method: 'DELETE',
-    headers: { Authorization: `Bearer ${ctx.connection.accessToken}` },
+    headers: { Authorization: `Bearer ${getAccessToken(ctx.connection)}` },
   });
   if (res.status === 404 || (res.status >= 200 && res.status < 300)) return;
   const text = await res.text();
   throw new Error(`Calendly webhook delete failed (${String(res.status)}): ${text.slice(0, 300)}`);
 }
 
+/**
+ * Verify Calendly's `Calendly-Webhook-Signature` header. Its grammar
+ * (`t=<ts>,v1=<hmac>`) and signed payload (`${t}.${body}`, HMAC-SHA256) are
+ * identical to Stripe's, so we reuse the SDK helper — which also enforces a
+ * 300s timestamp tolerance (replay protection the hand-rolled version lacked).
+ */
 function verify(ctx: WebhookVerifyContext): boolean {
   if (!ctx.signingKey) return false;
   const header = ctx.headers['calendly-webhook-signature'];
   if (!header) return false;
-  const parts = Object.fromEntries(
-    header.split(',').map((kv) => {
-      const [k, v] = kv.split('=');
-      return [k?.trim() ?? '', v?.trim() ?? ''];
-    }),
-  );
-  const { t, v1 } = parts;
-  if (!t || !v1) return false;
-  const body = new TextDecoder().decode(ctx.rawBody);
-  const expected = createHmac('sha256', ctx.signingKey).update(`${t}.${body}`).digest('hex');
-  let a: Buffer, b: Buffer;
   try {
-    a = Buffer.from(v1, 'hex');
-    b = Buffer.from(expected, 'hex');
+    verifyStripeSignature({
+      secret: ctx.signingKey,
+      body: new TextDecoder().decode(ctx.rawBody),
+      header,
+      toleranceSeconds: 300,
+    });
+    return true;
   } catch {
     return false;
   }
-  return a.length === b.length && timingSafeEqual(a, b);
 }
 
 // ─── Event Type dropdown ──────────────────────────────────────────────────────
@@ -168,7 +197,8 @@ async function loadEventTypeOptions(ctx: LoadOptionsContext<CalendlyAuth>): Prom
 
 // ─── Event type filter (runtime) ─────────────────────────────────────────────
 
-const makeFilter = () =>
+const makeFilter =
+  () =>
   ({ payload, nodeInputs }: { payload: unknown; nodeInputs: Record<string, unknown> }): boolean => {
     const uri = nodeInputs.event_type_uri;
     if (!uri || typeof uri !== 'string') return true; // no filter configured → accept all
@@ -183,8 +213,7 @@ const makeFilter = () =>
     } | null;
 
     const eventTypeInPayload =
-      p?.payload?.scheduled_event?.event_type ?? // current Calendly payload shape
-      p?.payload?.event_type;                    // fallback
+      p?.payload?.scheduled_event?.event_type ?? p?.payload?.event_type; // current Calendly payload shape // fallback
 
     return eventTypeInPayload === uri;
   };
@@ -201,7 +230,10 @@ function makeInviteeSamples(webhookEvent: string) {
     const token = requireToken(ctx.connection);
     const auth = { Authorization: `Bearer ${token}` };
     const org = await resolveOrgForSamples(ctx, auth);
-    if (!org) throw new Error('Could not resolve your Calendly organization. Try reconnecting your Calendly account.');
+    if (!org)
+      throw new Error(
+        'Could not resolve your Calendly organization. Try reconnecting your Calendly account.',
+      );
 
     const eventTypeUri = ctx.nodeInputs.event_type_uri as string | undefined;
 
@@ -210,14 +242,17 @@ function makeInviteeSamples(webhookEvent: string) {
     // comparing ev.event_type (each event's type URI) to the configured URI.
     const params = new URLSearchParams({
       organization: org,
-      count: '50',           // fetch more so we have enough after client-side filter
+      count: '50', // fetch more so we have enough after client-side filter
       sort: 'start_time:desc',
     });
     if (webhookEvent === 'invitee.canceled') params.set('status', 'canceled');
 
-    const evRes = await ctx.fetch(`${CALENDLY_API}/scheduled_events?${params.toString()}`, { headers: auth });
+    const evRes = await ctx.fetch(`${CALENDLY_API}/scheduled_events?${params.toString()}`, {
+      headers: auth,
+    });
     if (evRes.status < 200 || evRes.status >= 300) return [];
-    const allEvents = (await evRes.json<{ collection?: Record<string, unknown>[] }>()).collection ?? [];
+    const allEvents =
+      (await evRes.json<{ collection?: Record<string, unknown>[] }>()).collection ?? [];
 
     // Filter by event type if one is configured
     const events = eventTypeUri
@@ -231,7 +266,7 @@ function makeInviteeSamples(webhookEvent: string) {
     if (eventTypeUri && events.length === 0) {
       throw new Error(
         'No recent events found for the selected Event Type. ' +
-        'Try booking a test meeting in that calendar first, or select a different Event Type.',
+          'Try booking a test meeting in that calendar first, or select a different Event Type.',
       );
     }
 
@@ -240,7 +275,8 @@ function makeInviteeSamples(webhookEvent: string) {
       if (samples.length >= 4) break;
       const invRes = await ctx.fetch(`${String(ev.uri)}/invitees?count=2`, { headers: auth });
       if (invRes.status < 200 || invRes.status >= 300) continue;
-      const invitees = (await invRes.json<{ collection?: Record<string, unknown>[] }>()).collection ?? [];
+      const invitees =
+        (await invRes.json<{ collection?: Record<string, unknown>[] }>()).collection ?? [];
       for (const inv of invitees) {
         // Shape matches the real Calendly webhook envelope exactly.
         // scheduled_event is embedded from the events fetch so all its
@@ -250,9 +286,9 @@ function makeInviteeSamples(webhookEvent: string) {
           event: webhookEvent,
           created_at: new Date().toISOString(),
           payload: {
-            ...inv,              // all invitee fields: email, name, status, cancel_url,
-                                 // reschedule_url, timezone, questions_and_answers,
-                                 // tracking, rescheduled, first_name, last_name, etc.
+            ...inv, // all invitee fields: email, name, status, cancel_url,
+            // reschedule_url, timezone, questions_and_answers,
+            // tracking, rescheduled, first_name, last_name, etc.
             scheduled_event: ev, // full event: start_time, end_time, event_type, location…
           },
         });
@@ -324,11 +360,13 @@ export const inviteeNoShow = defineTrigger<z.ZodTypeAny, CalendlyAuth>({
   sampleSchema: z.unknown(),
 });
 
-/** Triggers when a routing form submission is created. */
-export const meetingRecapCreated = defineTrigger<z.ZodTypeAny, CalendlyAuth>({
+/** Triggers when a routing form submission is created. Organization-scoped only,
+ *  so the connected Calendly user must be an Owner/Admin. */
+export const routingFormSubmissionCreated = defineTrigger<z.ZodTypeAny, CalendlyAuth>({
   key: 'routing_form_submission_created',
   displayName: 'Routing Form Submission Created',
-  description: 'Triggers when a routing form submission is created.',
+  description:
+    'Triggers when a routing form submission is created. Requires an Owner/Admin Calendly account (organization-scoped).',
   type: 'webhook',
   setupEventLabel: 'Trigger',
   manageScopes: [...MANAGE_SCOPES],
@@ -351,15 +389,19 @@ export const eventCanceled = defineTrigger<typeof canceledEventSchema, CalendlyA
   setupEventLabel: 'Trigger',
   sampleSchema: canceledEventSchema,
   dedupeKey: (ev) => (ev as { uri?: string }).uri ?? JSON.stringify(ev),
-  poll: async (ctx: PollContext<CalendlyAuth>): Promise<PollResult<z.infer<typeof canceledEventSchema>>> => {
-    const auth = { Authorization: `Bearer ${ctx.connection.accessToken}` };
+  poll: async (
+    ctx: PollContext<CalendlyAuth>,
+  ): Promise<PollResult<z.infer<typeof canceledEventSchema>>> => {
+    const auth = { Authorization: `Bearer ${getAccessToken(ctx.connection)}` };
 
     const fromRaw = ctx.connection.raw?.organization;
-    const org = typeof fromRaw === 'string' && fromRaw
-      ? fromRaw
-      : await ctx.fetch(`${CALENDLY_API}/users/me`, { headers: auth })
-          .then((r) => r.json<{ resource?: { current_organization?: string } }>())
-          .then((b) => b.resource?.current_organization ?? null);
+    const org =
+      typeof fromRaw === 'string' && fromRaw
+        ? fromRaw
+        : await ctx
+            .fetch(`${CALENDLY_API}/users/me`, { headers: auth })
+            .then((r) => r.json<{ resource?: { current_organization?: string } }>())
+            .then((b) => b.resource?.current_organization ?? null);
     if (!org) return { items: [], nextCursor: null };
 
     const params = new URLSearchParams({
@@ -370,7 +412,9 @@ export const eventCanceled = defineTrigger<typeof canceledEventSchema, CalendlyA
     });
     if (ctx.cursor) params.set('page_token', ctx.cursor);
 
-    const res = await ctx.fetch(`${CALENDLY_API}/scheduled_events?${params.toString()}`, { headers: auth });
+    const res = await ctx.fetch(`${CALENDLY_API}/scheduled_events?${params.toString()}`, {
+      headers: auth,
+    });
     const body = await res.json<{
       collection?: z.infer<typeof canceledEventSchema>[];
       pagination?: { next_page_token?: string };

@@ -61,7 +61,11 @@ export default {
 
 describe('WorkspaceDiscoverer', () => {
   it('finds packages with the ncb-unit-pack keyword and loads their default export', async () => {
-    const root = await makeFixtureWorkspace({ packKey: 'fix', packVersion: '0.1.0', unitKeys: ['a', 'b'] });
+    const root = await makeFixtureWorkspace({
+      packKey: 'fix',
+      packVersion: '0.1.0',
+      unitKeys: ['a', 'b'],
+    });
     const found = await new WorkspaceDiscoverer([root]).discover();
     expect(found).toHaveLength(1);
     expect(found[0]!.pack.key).toBe('fix');
@@ -69,10 +73,17 @@ describe('WorkspaceDiscoverer', () => {
   });
 
   it('ignores packages without the keyword', async () => {
-    const root = await makeFixtureWorkspace({ packKey: 'fix2', packVersion: '0.1.0', unitKeys: ['a'] });
+    const root = await makeFixtureWorkspace({
+      packKey: 'fix2',
+      packVersion: '0.1.0',
+      unitKeys: ['a'],
+    });
     const sibling = join(root, 'plain');
     await mkdir(sibling, { recursive: true });
-    await writeFile(join(sibling, 'package.json'), JSON.stringify({ name: 'plain', version: '0.0.0' }));
+    await writeFile(
+      join(sibling, 'package.json'),
+      JSON.stringify({ name: 'plain', version: '0.0.0' }),
+    );
     const found = await new WorkspaceDiscoverer([root]).discover();
     expect(found).toHaveLength(1);
     expect(found[0]!.pack.key).toBe('fix2');
@@ -81,7 +92,11 @@ describe('WorkspaceDiscoverer', () => {
 
 describe('UnitRegistry', () => {
   it('looks up a unit by (packKey, packVersion, unitKey)', async () => {
-    const root = await makeFixtureWorkspace({ packKey: 'r1', packVersion: '0.1.0', unitKeys: ['ping'] });
+    const root = await makeFixtureWorkspace({
+      packKey: 'r1',
+      packVersion: '0.1.0',
+      unitKeys: ['ping'],
+    });
     const reg = UnitRegistry.fromDiscovered(await new WorkspaceDiscoverer([root]).discover());
     const u = reg.getUnit('r1', '0.1.0', 'ping');
     expect(u.unitKey).toBe('ping');
@@ -89,7 +104,11 @@ describe('UnitRegistry', () => {
   });
 
   it('throws on unknown pack / version / unit', async () => {
-    const root = await makeFixtureWorkspace({ packKey: 'r2', packVersion: '0.1.0', unitKeys: ['ping'] });
+    const root = await makeFixtureWorkspace({
+      packKey: 'r2',
+      packVersion: '0.1.0',
+      unitKeys: ['ping'],
+    });
     const reg = UnitRegistry.fromDiscovered(await new WorkspaceDiscoverer([root]).discover());
     expect(() => reg.getUnit('nope', '0.1.0', 'ping')).toThrow(UnitRegistryError);
     expect(() => reg.getUnit('r2', '9.9.9', 'ping')).toThrow(UnitRegistryError);
@@ -97,7 +116,11 @@ describe('UnitRegistry', () => {
   });
 
   it('rejects duplicate (packKey, packVersion) registrations', async () => {
-    const root = await makeFixtureWorkspace({ packKey: 'r3', packVersion: '0.1.0', unitKeys: ['a'] });
+    const root = await makeFixtureWorkspace({
+      packKey: 'r3',
+      packVersion: '0.1.0',
+      unitKeys: ['a'],
+    });
     const reg = new UnitRegistry();
     const [first] = await new WorkspaceDiscoverer([root]).discover();
     reg.register(first!.pack, first!.packageName);
@@ -106,11 +129,20 @@ describe('UnitRegistry', () => {
 });
 
 describe('bootRegistry against the real workspace', () => {
-  it('discovers @ncb/units-utils with its 4 units', async () => {
+  it('discovers @ncb/units-utils with its units', async () => {
     const { registry, discovered } = await bootRegistry();
     const utils = discovered.find((d) => d.packageName === '@ncb/units-utils');
     expect(utils, 'expected @ncb/units-utils to be discovered').toBeDefined();
     const units = registry.listUnits().filter((u) => u.packKey === 'utils');
-    expect(units.map((u) => u.unitKey).sort()).toEqual(['base64_decode', 'base64_encode', 'hash', 'uuid']);
+    expect(units.map((u) => u.unitKey).sort()).toEqual([
+      'base64_decode',
+      'base64_encode',
+      'csv_parse',
+      'hash',
+      'lookup_table',
+      'pick_from_list',
+      'string',
+      'uuid',
+    ]);
   });
 });

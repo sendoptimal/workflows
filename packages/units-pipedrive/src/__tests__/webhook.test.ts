@@ -7,21 +7,28 @@ function basic(user: string, pass: string): string {
 
 function getVerify() {
   const def = dealAdded;
-  if (def.type !== 'webhook' || !def.verify) throw new Error('expected a webhook trigger with verify()');
+  if (def.type !== 'webhook' || !def.verify)
+    throw new Error('expected a webhook trigger with verify()');
   return def.verify;
 }
 
 describe('Pipedrive webhook verify() (HTTP Basic auth)', () => {
-  const signingKey = 'ncb:secretpass'; // what register() persists as `user:pass`
+  // register() persists the random password as the signingKey; the Basic user is
+  // the constant `wishflow`.
+  const signingKey = 'secretpass';
   const verify = getVerify();
   const rawBody = new TextEncoder().encode('{}');
 
   it('accepts the matching Basic credentials', () => {
-    expect(verify({ rawBody, headers: { authorization: basic('ncb', 'secretpass') }, signingKey })).toBe(true);
+    expect(
+      verify({ rawBody, headers: { authorization: basic('wishflow', 'secretpass') }, signingKey }),
+    ).toBe(true);
   });
 
   it('rejects a wrong password', () => {
-    expect(verify({ rawBody, headers: { authorization: basic('ncb', 'nope') }, signingKey })).toBe(false);
+    expect(
+      verify({ rawBody, headers: { authorization: basic('wishflow', 'nope') }, signingKey }),
+    ).toBe(false);
   });
 
   it('rejects a missing header', () => {
@@ -33,6 +40,12 @@ describe('Pipedrive webhook verify() (HTTP Basic auth)', () => {
   });
 
   it('rejects when no signing key was stored', () => {
-    expect(verify({ rawBody, headers: { authorization: basic('ncb', 'secretpass') }, signingKey: null })).toBe(false);
+    expect(
+      verify({
+        rawBody,
+        headers: { authorization: basic('wishflow', 'secretpass') },
+        signingKey: null,
+      }),
+    ).toBe(false);
   });
 });

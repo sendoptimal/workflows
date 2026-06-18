@@ -35,6 +35,8 @@ export interface JsonSchemaNode {
   default?: unknown;
   enum?: unknown[];
   format?: string;
+  /** Secret/credential field — rendered as a masked password input. */
+  writeOnly?: boolean;
   minimum?: number;
   maximum?: number;
   minLength?: number;
@@ -51,6 +53,12 @@ export interface JsonSchemaNode {
   'x-ncb-expression'?: boolean;
   /** Extension: field's options load live from the provider (dynamic dropdown). */
   'x-ncb-dynamic-options'?: boolean;
+  /**
+   * Extension: plain-language metadata for an enum's choices, so non-technical
+   * users see a friendly label and an explanation of the selected option rather
+   * than a raw token like `modulo`.
+   */
+  'x-ncb-enum-options'?: { value: unknown; label?: string; description?: string }[];
 }
 
 export interface UnitDetail extends UnitMeta {
@@ -61,6 +69,16 @@ export interface UnitDetail extends UnitMeta {
   auth: { type: string; required: boolean } | null;
   /** Label for the event-type dropdown in the Setup step (platform's own terminology). */
   setupEventLabel: string | null;
+  /** Unit-declared default retry policy for its step (null when the unit declares none). */
+  retry?: RetryPolicyDraft | null;
+  /** Set when this metadata describes a trigger — which kind of trigger it is. */
+  triggerType?: 'webhook' | 'schedule' | 'manual' | 'polling';
+}
+
+/** Per-step retry policy (unit default or flow-author override). */
+export interface RetryPolicyDraft {
+  maxAttempts: number;
+  backoffMs?: number;
 }
 
 /** Connection row as returned by `/api/connections` (no credential blob). */
@@ -125,11 +143,16 @@ export interface SerializedGraphNode {
   connectionId?: string;
   inputs: Record<string, unknown>;
   next?: string;
+  retry?: RetryPolicyDraft;
+  onError?: 'halt' | 'continue';
   branches?: {
     executionType: 'first_match' | 'all_match';
     paths: {
       id: string;
       name: string;
+      /** OR groups (AND within each). Primary model — must round-trip. */
+      conditionGroups?: ConditionGroupDraft[];
+      /** Legacy flat AND conditions, kept for backwards compat. */
       conditions: BranchConditionDraft[];
       nodes: SerializedGraphNode[];
     }[];
@@ -150,7 +173,25 @@ export interface FlowResponse {
 /** Branch condition: value <operator> compareTo */
 export interface BranchConditionDraft {
   value: unknown;
-  operator: 'equals' | 'not_equals' | 'greater_than' | 'less_than' | 'greater_than_or_equals' | 'less_than_or_equals' | 'contains' | 'not_contains' | 'starts_with' | 'ends_with' | 'one_of' | 'not_one_of' | 'is_empty' | 'is_not_empty' | 'is_true' | 'is_false';
+  operator:
+    | 'equals'
+    | 'not_equals'
+    | 'greater_than'
+    | 'less_than'
+    | 'greater_than_or_equals'
+    | 'less_than_or_equals'
+    | 'contains'
+    | 'not_contains'
+    | 'starts_with'
+    | 'ends_with'
+    | 'one_of'
+    | 'not_one_of'
+    | 'matches_regex'
+    | 'not_matches_regex'
+    | 'is_empty'
+    | 'is_not_empty'
+    | 'is_true'
+    | 'is_false';
   compareTo?: unknown;
 }
 
@@ -193,6 +234,10 @@ export interface NodeDraft {
   connectionId?: string;
   /** Present when this node is a router (conditional branch). */
   branches?: BranchesDraft;
+  /** Flow-author override of the unit's default retry policy for this step. */
+  retry?: RetryPolicyDraft;
+  /** On failure after retries: 'halt' (default) stops the run; 'continue' exposes the error so a router can branch. */
+  onError?: 'halt' | 'continue';
 }
 
 export interface TestSample {

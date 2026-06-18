@@ -47,6 +47,25 @@ export const filter = defineUnit({
   },
 });
 
+/**
+ * Passthrough — a no-op step. Its purpose is to carry a node-level `filter`
+ * config (Zapier "Only continue if…") as a standalone Filter step: the engine
+ * evaluates the filter before the node runs, and this unit does nothing when
+ * the filter passes. Outputs the trigger/previous data unchanged for convenience.
+ */
+export const passthrough = defineUnit({
+  key: 'passthrough',
+  displayName: 'Filter / Continue',
+  description:
+    'A no-op step. Attach a filter so the run only continues when its conditions match; otherwise the run stops cleanly.',
+  category: 'control',
+  version: 1,
+  inputs: z.object({}).passthrough(),
+  outputs: z.object({}).passthrough(),
+  // eslint-disable-next-line @typescript-eslint/require-await
+  run: async (ctx) => (ctx.inputs ?? {}) as Record<string, unknown>,
+});
+
 export const setVars = defineUnit({
   key: 'set',
   displayName: 'Set variables',
@@ -74,7 +93,9 @@ export const delay = defineUnit({
         reject(new Error('delay aborted'));
         return;
       }
-      const t = globalThis.setTimeout(() => { resolve(); }, ms);
+      const t = globalThis.setTimeout(() => {
+        resolve();
+      }, ms);
       if (signal) {
         signal.addEventListener(
           'abort',
@@ -93,13 +114,27 @@ export const delay = defineUnit({
 export const branch = defineUnit({
   key: 'branch',
   displayName: 'Branch',
-  description: 'Continue on "true" or "false" path based on a condition. Use expression templates (e.g. {{steps.1.output.status}}) for the value fields.',
+  description:
+    'Continue on "true" or "false" path based on a condition. Use expression templates (e.g. {{steps.1.output.status}}) for the value fields.',
   category: 'control',
   version: 1,
   inputs: z.object({
     value: z.unknown().describe('Left-hand value to evaluate'),
-    operator: z.enum(['equals', 'not_equals', 'greater_than', 'less_than', 'contains', 'is_empty', 'is_not_empty']).describe('Comparison operator'),
-    compareTo: z.unknown().optional().describe('Right-hand value (not needed for is_empty / is_not_empty)'),
+    operator: z
+      .enum([
+        'equals',
+        'not_equals',
+        'greater_than',
+        'less_than',
+        'contains',
+        'is_empty',
+        'is_not_empty',
+      ])
+      .describe('Comparison operator'),
+    compareTo: z
+      .unknown()
+      .optional()
+      .describe('Right-hand value (not needed for is_empty / is_not_empty)'),
   }),
   outputs: z.object({ result: z.enum(['true', 'false']).describe('Which path the branch took') }),
   // eslint-disable-next-line @typescript-eslint/require-await
@@ -120,13 +155,22 @@ export const branch = defineUnit({
         pass = Number(value) < Number(compareTo);
         break;
       case 'contains':
-        pass = typeof value === 'string' && typeof compareTo === 'string' && value.includes(compareTo);
+        pass =
+          typeof value === 'string' && typeof compareTo === 'string' && value.includes(compareTo);
         break;
       case 'is_empty':
-        pass = value === null || value === undefined || value === '' || (Array.isArray(value) && value.length === 0);
+        pass =
+          value === null ||
+          value === undefined ||
+          value === '' ||
+          (Array.isArray(value) && value.length === 0);
         break;
       case 'is_not_empty':
-        pass = value !== null && value !== undefined && value !== '' && !(Array.isArray(value) && value.length === 0);
+        pass =
+          value !== null &&
+          value !== undefined &&
+          value !== '' &&
+          !(Array.isArray(value) && value.length === 0);
         break;
     }
     return { result: pass ? ('true' as const) : ('false' as const) };
@@ -145,7 +189,8 @@ export const branch = defineUnit({
 export const router = defineUnit({
   key: 'router',
   displayName: 'Router',
-  description: 'Route to one of up to 5 named paths based on a value. First match wins; falls through to "default" if none match.',
+  description:
+    'Route to one of up to 5 named paths based on a value. First match wins; falls through to "default" if none match.',
   category: 'control',
   version: 1,
   inputs: z.object({
@@ -169,12 +214,14 @@ export const router = defineUnit({
   // eslint-disable-next-line @typescript-eslint/require-await
   run: async (ctx) => {
     const { value } = ctx.inputs;
-    const cases: Array<{ label: string; caseValue: unknown }> = [];
+    const cases: { label: string; caseValue: unknown }[] = [];
     for (let i = 1; i <= 5; i++) {
       const label = (ctx.inputs as Record<string, unknown>)[`case_${i}_label`];
       const caseValue = (ctx.inputs as Record<string, unknown>)[`case_${i}_value`];
-      if (label !== undefined && label !== null && label !== '') {
-        cases.push({ label: String(label), caseValue });
+      // Schema types each label as an optional string; only collect real string
+      // labels so a non-string never stringifies to "[object Object]".
+      if (typeof label === 'string' && label !== '') {
+        cases.push({ label, caseValue });
       }
     }
     for (const c of cases) {

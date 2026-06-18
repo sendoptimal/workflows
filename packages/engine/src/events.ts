@@ -12,6 +12,7 @@ export const RUN_EVENT_TYPES = [
   'step.retried',
   'run.completed',
   'run.failed',
+  'run.filtered',
 ] as const;
 export type RunEventType = (typeof RUN_EVENT_TYPES)[number];
 
@@ -63,4 +64,11 @@ export interface RunFailedPayload {
   errorMessage: string;
   /** Node where the run halted, if any. */
   nodeId?: string;
+}
+
+export interface RunFilteredPayload {
+  /** Filter node whose conditions did not match, stopping the run. */
+  nodeId: string;
+  /** Human-readable reason, e.g. "filter conditions not met". */
+  reason: string;
 }

@@ -11,8 +11,6 @@ interface UnitPickerDialogProps {
   open: boolean;
   /** When 'trigger', filters to category=trigger; otherwise excludes triggers. */
   mode: 'trigger' | 'action';
-  /** True when the right inspector drawer is open — picker sits to its left. */
-  drawerOpen?: boolean;
   onClose: () => void;
   onSelect: (unit: UnitMeta) => void;
 }
@@ -31,7 +29,7 @@ interface AppEntry {
  * trigger/action within it. A search box short-circuits straight to matching
  * actions across every app. Keyboard navigable.
  */
-export function UnitPickerDialog({ open, mode, drawerOpen = false, onClose, onSelect }: UnitPickerDialogProps) {
+export function UnitPickerDialog({ open, mode, onClose, onSelect }: UnitPickerDialogProps) {
   const catalogQuery = useQuery({
     queryKey: ['units'],
     queryFn: () => api<UnitsCatalog>('/api/units'),
@@ -78,7 +76,9 @@ export function UnitPickerDialog({ open, mode, drawerOpen = false, onClose, onSe
           count: 1,
         });
     }
-    return Array.from(m.values()).sort((a, b) => a.packDisplayName.localeCompare(b.packDisplayName));
+    return Array.from(m.values()).sort((a, b) =>
+      a.packDisplayName.localeCompare(b.packDisplayName),
+    );
   }, [inMode]);
 
   const view: 'apps' | 'actions' | 'search' = query.trim()
@@ -92,7 +92,8 @@ export function UnitPickerDialog({ open, mode, drawerOpen = false, onClose, onSe
     if (!q) return [];
     return inMode
       .map((u) => {
-        const hay = `${u.displayName} ${u.packDisplayName} ${u.packKey} ${u.unitKey} ${u.description ?? ''}`.toLowerCase();
+        const hay =
+          `${u.displayName} ${u.packDisplayName} ${u.packKey} ${u.unitKey} ${u.description ?? ''}`.toLowerCase();
         const idx = hay.indexOf(q);
         return { u, score: idx === -1 ? -1 : 1000 - idx };
       })
@@ -102,12 +103,14 @@ export function UnitPickerDialog({ open, mode, drawerOpen = false, onClose, onSe
   }, [inMode, query]);
 
   const packUnits = useMemo<UnitMeta[]>(
-    () => (selectedPack ? inMode.filter((u) => `${u.packKey}:${u.packVersion}` === selectedPack) : []),
+    () =>
+      selectedPack ? inMode.filter((u) => `${u.packKey}:${u.packVersion}` === selectedPack) : [],
     [inMode, selectedPack],
   );
 
   const activeApp = apps.find((a) => a.id === selectedPack) ?? null;
-  const navCount = view === 'apps' ? apps.length : view === 'actions' ? packUnits.length : searchResults.length;
+  const navCount =
+    view === 'apps' ? apps.length : view === 'actions' ? packUnits.length : searchResults.length;
 
   // Reset the cursor whenever the visible list changes.
   useEffect(() => {
@@ -158,17 +161,18 @@ export function UnitPickerDialog({ open, mode, drawerOpen = false, onClose, onSe
 
   return (
     <>
-      {/* Backdrop */}
+      {/* Backdrop — dims everything; the picker is the only overlay on screen. */}
       <div
-        className="fixed inset-0 z-40 bg-slate-950/20 backdrop-blur-[1px]"
+        className="fixed inset-0 z-50 bg-slate-950/40 backdrop-blur-[1px] animate-in fade-in-0"
         onClick={onClose}
         aria-hidden
       />
-      {/* Panel — to the LEFT of the right drawer when open, else centered */}
+      {/* Panel — a single centered command palette. The inspector drawer is
+          unmounted while this is open, so there is never a competing overlap. */}
       <div
         className={cn(
-          'fixed top-0 z-50 flex h-full flex-col bg-card shadow-xl ring-1 ring-border animate-in slide-in-from-right-4 fade-in-0 duration-200',
-          drawerOpen ? 'right-[420px] w-[380px]' : 'left-1/2 w-[480px] -translate-x-1/2',
+          'fixed left-1/2 top-1/2 z-50 flex max-h-[78vh] w-[480px] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border border-border bg-card shadow-float',
+          'animate-in fade-in-0 zoom-in-95 duration-150',
         )}
         role="dialog"
         aria-modal="true"
@@ -213,7 +217,14 @@ export function UnitPickerDialog({ open, mode, drawerOpen = false, onClose, onSe
             apps.length === 0 ? (
               <Empty text={`No integrations with ${noun} yet.`} />
             ) : (
-              <AppsList apps={apps} active={active} setActive={setActive} onPick={(a) => { setSelectedPack(a.id); }} />
+              <AppsList
+                apps={apps}
+                active={active}
+                setActive={setActive}
+                onPick={(a) => {
+                  setSelectedPack(a.id);
+                }}
+              />
             )
           ) : view === 'actions' ? (
             <ActionsList
@@ -226,7 +237,12 @@ export function UnitPickerDialog({ open, mode, drawerOpen = false, onClose, onSe
           ) : searchResults.length === 0 ? (
             <Empty text={`No ${noun} match “${query}”.`} />
           ) : (
-            <SearchList units={searchResults} active={active} setActive={setActive} onSelect={onSelect} />
+            <SearchList
+              units={searchResults}
+              active={active}
+              setActive={setActive}
+              onSelect={onSelect}
+            />
           )}
         </div>
 
@@ -256,9 +272,21 @@ function Empty({ text }: { text: string }) {
   return <p className="px-3 py-6 text-center text-sm text-muted-foreground">{text}</p>;
 }
 
-function UnitIcon({ iconUrl, fallback, className }: { iconUrl?: string; fallback: string; className?: string }) {
+function UnitIcon({
+  iconUrl,
+  fallback,
+  className,
+}: {
+  iconUrl?: string;
+  fallback: string;
+  className?: string;
+}) {
   return iconUrl ? (
-    <img src={iconUrl} alt="" className={cn('rounded-md bg-white object-contain p-1 ring-1 ring-border', className)} />
+    <img
+      src={iconUrl}
+      alt=""
+      className={cn('rounded-md bg-white object-contain p-1 ring-1 ring-border', className)}
+    />
   ) : (
     <span
       className={cn(
@@ -289,14 +317,22 @@ function AppsList({
           <button
             type="button"
             data-idx={i}
-            onMouseEnter={() => { setActive(i); }}
-            onClick={() => { onPick(a); }}
+            onMouseEnter={() => {
+              setActive(i);
+            }}
+            onClick={() => {
+              onPick(a);
+            }}
             className={cn(
               'flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left transition-colors',
               i === active ? 'bg-secondary' : 'hover:bg-muted/50',
             )}
           >
-            <UnitIcon iconUrl={a.iconUrl} fallback={a.packDisplayName} className="size-9 shrink-0" />
+            <UnitIcon
+              iconUrl={a.iconUrl}
+              fallback={a.packDisplayName}
+              className="size-9 shrink-0"
+            />
             <span className="min-w-0 flex-1">
               <span className="block text-sm font-medium">{a.packDisplayName}</span>
               <span className="block text-xs text-muted-foreground">
@@ -328,13 +364,24 @@ function ActionsList({
     <div>
       {app ? (
         <div className="mb-2 flex items-center gap-2.5 px-3 pt-1">
-          <UnitIcon iconUrl={app.iconUrl} fallback={app.packDisplayName} className="size-6 shrink-0" />
+          <UnitIcon
+            iconUrl={app.iconUrl}
+            fallback={app.packDisplayName}
+            className="size-6 shrink-0"
+          />
           <span className="text-sm font-semibold">{app.packDisplayName}</span>
         </div>
       ) : null}
       <ul>
         {units.map((u, i) => (
-          <UnitRow key={`${u.packKey}/${u.packVersion}/${u.unitKey}`} u={u} idx={i} active={active} setActive={setActive} onSelect={onSelect} />
+          <UnitRow
+            key={`${u.packKey}/${u.packVersion}/${u.unitKey}`}
+            u={u}
+            idx={i}
+            active={active}
+            setActive={setActive}
+            onSelect={onSelect}
+          />
         ))}
       </ul>
     </div>
@@ -355,7 +402,15 @@ function SearchList({
   return (
     <ul>
       {units.map((u, i) => (
-        <UnitRow key={`${u.packKey}/${u.packVersion}/${u.unitKey}`} u={u} idx={i} active={active} setActive={setActive} onSelect={onSelect} showPack />
+        <UnitRow
+          key={`${u.packKey}/${u.packVersion}/${u.unitKey}`}
+          u={u}
+          idx={i}
+          active={active}
+          setActive={setActive}
+          onSelect={onSelect}
+          showPack
+        />
       ))}
     </ul>
   );
@@ -382,8 +437,12 @@ function UnitRow({
       <button
         type="button"
         data-idx={idx}
-        onMouseEnter={() => { setActive(idx); }}
-        onClick={() => { onSelect(u); }}
+        onMouseEnter={() => {
+          setActive(idx);
+        }}
+        onClick={() => {
+          onSelect(u);
+        }}
         className={cn(
           'flex w-full items-start gap-3 rounded-lg px-3 py-2 text-left transition-colors',
           isActive ? 'bg-primary text-primary-foreground' : 'hover:bg-muted/50',
@@ -392,7 +451,12 @@ function UnitRow({
         <UnitIcon iconUrl={u.iconUrl} fallback={u.unitKey} className="mt-0.5 size-8 shrink-0" />
         <span className="min-w-0 flex-1">
           <span className="block text-sm font-medium">{u.displayName}</span>
-          <span className={cn('mt-0.5 line-clamp-1 block text-xs', isActive ? 'text-primary-foreground/70' : 'text-muted-foreground')}>
+          <span
+            className={cn(
+              'mt-0.5 line-clamp-1 block text-xs',
+              isActive ? 'text-primary-foreground/70' : 'text-muted-foreground',
+            )}
+          >
             {showPack ? `${u.packDisplayName} · ` : ''}
             {u.description ?? u.unitKey}
           </span>
@@ -400,7 +464,9 @@ function UnitRow({
         <span
           className={cn(
             'shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium',
-            isActive ? 'bg-primary-foreground/15 text-primary-foreground/80' : 'bg-muted text-muted-foreground',
+            isActive
+              ? 'bg-primary-foreground/15 text-primary-foreground/80'
+              : 'bg-muted text-muted-foreground',
           )}
         >
           {u.category}
