@@ -12,5 +12,5 @@ locals {
   name_prefix = "${var.project}-dev"
   ssm_prefix  = "/${var.project}-dev"
 
-  dev_base_url = "http://${local.shared.alb_dns_name}:${local.shared.dev_listener_port}"
+  dev_base_url = "https://${local.shared.dev_api_domain}"
 }

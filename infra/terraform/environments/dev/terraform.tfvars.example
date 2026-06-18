@@ -3,14 +3,22 @@
 aws_region = "us-east-1"
 image_tag  = "dev"
 
-# api service autoscales on CPU between these; worker is pinned to 1.
-api_min_count = 1
-api_max_count = 3
-
 web_origin = "http://localhost:3000"
 
-# ---- Upstash Redis / Neon Postgres (dev databases) ----
+# worker-runs autoscales on ncb.runs backlog between these; the singleton worker
+# lane stays at 1. The API is Lambda (auto-scales on concurrency).
+worker_runs_min       = 1
+worker_runs_max       = 4
+runs_backlog_per_task = 100
+
+# ---- Upstash Redis / Neon Postgres (dev) ----
+# For the Lambda API, prefer Neon's POOLED connection string (handles many
+# concurrent Lambda invocations without exhausting Postgres connections).
 redis_url          = "rediss://default:<password>@<endpoint>.upstash.io:6379"
-database_url       = "postgres://<user>:<password>@<host>.neon.tech/<db>?sslmode=require"
+database_url       = "postgres://<user>:<password>@<host>-pooler.neon.tech/<db>?sslmode=require"
 ncb_kek            = "<base64-encoded-32-byte-key>"
 better_auth_secret = "<random-long-string>"
+
+# REST endpoint + token for the queue-depth metric Lambda (worker autoscaling).
+upstash_rest_url   = "https://<endpoint>.upstash.io"
+upstash_rest_token = "<upstash-rest-token>"

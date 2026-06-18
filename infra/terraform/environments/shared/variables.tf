@@ -13,16 +13,16 @@ variable "vpc_cidr" {
   default = "10.0.0.0/16"
 }
 
-# Listener ports on the single shared ALB. Environments are separated by port
-# (no custom domain): prod on 80, dev on 8080.
-variable "prod_listener_port" {
-  type    = number
-  default = 80
+# Hostnames on the single shared ALB. One HTTPS :443 listener routes by host:
+# api_domain → prod, dev_api_domain → dev. Both covered by one ACM cert.
+variable "api_domain" {
+  type    = string
+  default = "api.nagasai.in"
 }
 
-variable "dev_listener_port" {
-  type    = number
-  default = 8080
+variable "dev_api_domain" {
+  type    = string
+  default = "dev-api.nagasai.in"
 }
 
 # ---- GitHub Actions OIDC (keyless CI deploys) ----

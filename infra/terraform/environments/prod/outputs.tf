@@ -3,8 +3,14 @@ output "api_url" {
   value       = local.api_base_url
 }
 
-output "alb_dns_name" {
-  value = local.shared.alb_dns_name
+# CNAME api.nagasai.in at this API Gateway target.
+output "api_domain_target" {
+  value = module.api.domain_target
+}
+
+output "api_gateway_endpoint" {
+  description = "Default API Gateway URL (works before the custom-domain CNAME resolves)."
+  value       = module.api.api_endpoint
 }
 
 output "ecs_cluster_name" {

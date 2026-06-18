@@ -87,9 +87,11 @@ jobs:
           REGISTRY: ${{ steps.ecr.outputs.registry }}
         run: |
           set -euo pipefail
-          for target in api worker; do
-            repo="$REGISTRY/$PROJECT-$target"
-            docker build --target "$target" \
+          # API image = the Lambda Web Adapter target; worker image = ECS target.
+          declare -A targets=( ["api"]="api-lambda" ["worker"]="worker" )
+          for repo_name in api worker; do
+            repo="$REGISTRY/$PROJECT-$repo_name"
+            docker build --target "${targets[$repo_name]}" \
               -t "$repo:$CHANNEL_TAG" \
               -t "$repo:$SHA_TAG" \
               .
@@ -109,20 +111,39 @@ jobs:
           pnpm install --frozen-lockfile --filter "@ncb/db..."
           pnpm --filter @ncb/db exec prisma migrate deploy
 
-      - name: Redeploy ECS services (rolling, picks up the new image)
+      - name: Deploy API (Lambda) + workers (ECS)
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
         run: |
           set -euo pipefail
+          cluster="$PROJECT-$ENVIRONMENT"
           if [ "$ENVIRONMENT" = "prod" ]; then
-            cluster="$PROJECT-prod"
-            services="api worker-runs worker-triggers worker-poller worker-maintenance"
+            worker_services="worker-runs worker-triggers worker-poller worker-maintenance"
           else
-            cluster="$PROJECT-dev"
-            services="api worker"
+            worker_services="worker worker-runs"
           fi
-          for svc in $services; do
-            aws ecs update-service \
-              --cluster "$cluster" \
-              --service "$cluster-$svc" \
-              --force-new-deployment >/dev/null
-            echo "redeployed $cluster-$svc"
+
+          # API → Lambda (point at the immutable SHA image). On the very first
+          # run the function doesn't exist yet (Terraform creates it from the
+          # image we just pushed) — so skip gracefully, then `terraform apply`,
+          # then re-run this workflow.
+          if aws lambda get-function --function-name "$cluster-api" >/dev/null 2>&1; then
+            aws lambda update-function-code \
+              --function-name "$cluster-api" \
+              --image-uri "$REGISTRY/$PROJECT-api:$SHA_TAG" >/dev/null
+            echo "updated lambda $cluster-api"
+          else
+            echo "lambda $cluster-api not created yet — image pushed; run 'terraform apply' then re-run."
+          fi
+
+          # Workers → ECS rolling redeploy (pull the new :$CHANNEL_TAG image).
+          for svc in $worker_services; do
+            if aws ecs describe-services --cluster "$cluster" --services "$cluster-$svc" \
+                 --query 'services[0].status' --output text 2>/dev/null | grep -q ACTIVE; then
+              aws ecs update-service --cluster "$cluster" --service "$cluster-$svc" \
+                --force-new-deployment >/dev/null
+              echo "redeployed $cluster-$svc"
+            else
+              echo "service $cluster-$svc not created yet — image pushed; run 'terraform apply' then re-run."
+            fi
           done

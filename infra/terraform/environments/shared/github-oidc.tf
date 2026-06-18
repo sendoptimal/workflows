@@ -63,10 +63,20 @@ resource "aws_iam_role_policy" "github_deploy" {
         Sid    = "EcsRedeploy"
         Effect = "Allow"
         Action = ["ecs:UpdateService", "ecs:DescribeServices"]
-        # Services in both the prod and dev clusters.
+        # Worker services in both the prod and dev clusters.
         Resource = [
           "arn:aws:ecs:${data.aws_region.current.name}:${local.acct}:service/${var.project}-prod/*",
           "arn:aws:ecs:${data.aws_region.current.name}:${local.acct}:service/${var.project}-dev/*",
+        ]
+      },
+      {
+        Sid    = "LambdaDeploy"
+        Effect = "Allow"
+        Action = ["lambda:UpdateFunctionCode", "lambda:GetFunction"]
+        # The api Lambda in both environments.
+        Resource = [
+          "arn:aws:lambda:${data.aws_region.current.name}:${local.acct}:function:${var.project}-prod-api",
+          "arn:aws:lambda:${data.aws_region.current.name}:${local.acct}:function:${var.project}-dev-api",
         ]
       },
     ]

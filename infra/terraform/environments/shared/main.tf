@@ -1,6 +1,7 @@
-# Shared platform layer: the one VPC, the one ALB, security groups, and the
-# container registry — consumed by both the dev and prod stacks via
-# terraform_remote_state. Apply this FIRST.
+# Shared platform layer: the one VPC, worker security groups, the API TLS
+# certificate, the container registry, and the GitHub OIDC deploy role —
+# consumed by both the dev and prod stacks via terraform_remote_state.
+# Apply this FIRST. (The API runs on Lambda + API Gateway, so there is no ALB.)
 
 locals {
   name = var.project # clean, unprefixed names for shared resources
@@ -48,57 +49,7 @@ resource "aws_route_table_association" "public" {
   route_table_id = aws_route_table.public.id
 }
 
-# ---------------- Security groups ----------------
-
-resource "aws_security_group" "alb" {
-  name        = "${local.name}-alb"
-  description = "Public ingress to the shared ALB (prod :${var.prod_listener_port}, dev :${var.dev_listener_port})"
-  vpc_id      = aws_vpc.main.id
-
-  ingress {
-    description = "prod listener"
-    from_port   = var.prod_listener_port
-    to_port     = var.prod_listener_port
-    protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
-  ingress {
-    description = "dev listener"
-    from_port   = var.dev_listener_port
-    to_port     = var.dev_listener_port
-    protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
-  egress {
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
-  tags = { Name = "${local.name}-alb" }
-}
-
-# Prod API tasks — only the ALB may reach :4000 (the container port).
-resource "aws_security_group" "prod_api" {
-  name        = "${local.name}-prod-api"
-  description = "Prod API tasks: ALB to :4000"
-  vpc_id      = aws_vpc.main.id
-
-  ingress {
-    description     = "From ALB"
-    from_port       = 4000
-    to_port         = 4000
-    protocol        = "tcp"
-    security_groups = [aws_security_group.alb.id]
-  }
-  egress {
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
-  tags = { Name = "${local.name}-prod-api" }
-}
+# ---------------- Security groups (workers only; the API is Lambda, no VPC/SG) ----------------
 
 # Prod worker tasks — egress only, no inbound.
 resource "aws_security_group" "prod_worker" {
@@ -115,29 +66,7 @@ resource "aws_security_group" "prod_worker" {
   tags = { Name = "${local.name}-prod-worker" }
 }
 
-# Dev API tasks — only the ALB may reach :4000 (the Fargate container port).
-resource "aws_security_group" "dev_api" {
-  name        = "${local.name}-dev-api"
-  description = "Dev API tasks: ALB to :4000"
-  vpc_id      = aws_vpc.main.id
-
-  ingress {
-    description     = "From ALB"
-    from_port       = 4000
-    to_port         = 4000
-    protocol        = "tcp"
-    security_groups = [aws_security_group.alb.id]
-  }
-  egress {
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
-  tags = { Name = "${local.name}-dev-api" }
-}
-
-# Dev worker tasks — no inbound, egress only (mirrors prod worker isolation).
+# Dev worker tasks — no inbound, egress only.
 resource "aws_security_group" "dev_worker" {
   name        = "${local.name}-dev-worker"
   description = "Dev worker tasks: egress only"
@@ -152,14 +81,24 @@ resource "aws_security_group" "dev_worker" {
   tags = { Name = "${local.name}-dev-worker" }
 }
 
-# ---------------- Shared ALB ----------------
+# ---------------- TLS certificate for the API Gateway custom domains ----------------
+# One cert covers api.nagasai.in (prod) + dev-api.nagasai.in (dev). DNS
+# validation; nagasai.in is registered outside Route53, so Terraform creates the
+# cert in PENDING_VALIDATION and exports the records to add at your registrar
+# (see acm_validation_records output). It issues automatically once they resolve.
+# Regional API Gateway requires the cert in THIS region (us-east-1) — fine here.
+#
+# IMPORTANT: the API Gateway custom domains (in the prod/dev stacks) require this
+# cert to be ISSUED. So: apply shared → add the validation records → wait for
+# ACM "Issued" → then apply prod/dev.
+resource "aws_acm_certificate" "main" {
+  domain_name               = var.api_domain
+  subject_alternative_names = [var.dev_api_domain]
+  validation_method         = "DNS"
 
-resource "aws_lb" "main" {
-  name               = "${local.name}-alb"
-  load_balancer_type = "application"
-  internal           = false
-  security_groups    = [aws_security_group.alb.id]
-  subnets            = aws_subnet.public[*].id
+  lifecycle {
+    create_before_destroy = true
+  }
 }
 
 # ---------------- Container registry (one repo per image, tags differ by env) ----------------

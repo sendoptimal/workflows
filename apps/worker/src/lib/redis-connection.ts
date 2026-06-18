@@ -12,6 +12,8 @@ export interface RedisConnection {
   username: string | undefined;
   db: number;
   maxRetriesPerRequest: null;
+  /** Set (to `{}`) for `rediss://` URLs so ioredis/BullMQ connect over TLS (Upstash requires it). */
+  tls?: Record<string, never>;
 }
 
 export function parseRedisUrl(redisUrl: string): RedisConnection {
@@ -23,5 +25,8 @@ export function parseRedisUrl(redisUrl: string): RedisConnection {
     username: url.username || undefined,
     db: url.pathname && url.pathname !== '/' ? Number(url.pathname.slice(1)) : 0,
     maxRetriesPerRequest: null,
+    // `rediss://` → TLS. ioredis enables TLS whenever `tls` is present; an empty
+    // object uses the hostname for SNI, which is what Upstash needs.
+    ...(url.protocol === 'rediss:' ? { tls: {} } : {}),
   };
 }

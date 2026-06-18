@@ -1,8 +1,10 @@
-# Dev runs on ECS Fargate Spot — same image, module, and deploy mechanism as
-# prod, just smaller. api and worker are separate services (api behind the
-# shared ALB dev listener; worker runs NCB_WORKER_ROLE=all with no inbound).
+# Dev: API on Lambda + API Gateway (dev-api.nagasai.in); workers on ECS Fargate
+# Spot (a pinned role=all singleton + a scalable worker-runs lane). This file
+# holds the shared bits both use: SSM secrets, the artifacts bucket, and the ECS
+# task roles. (Lambda secrets are passed as env vars via local.secret_values;
+# worker secrets are SSM-injected via local.secret_arns.)
 
-# ---------------- Secrets (SSM SecureString, injected into tasks by the ECS agent) ----------------
+# ---------------- Secrets (SSM SecureString for workers; env vars for the Lambda) ----------------
 
 locals {
   secret_values = {

@@ -63,6 +63,7 @@ function parseRedisOptions(url: string): {
   username?: string;
   db: number;
   maxRetriesPerRequest: null;
+  tls?: Record<string, never>;
 } {
   const u = new URL(url);
   return {
@@ -72,6 +73,8 @@ function parseRedisOptions(url: string): {
     username: u.username || undefined,
     db: u.pathname && u.pathname !== '/' ? Number(u.pathname.slice(1)) : 0,
     maxRetriesPerRequest: null,
+    // `rediss://` → connect over TLS (Upstash requires it).
+    ...(u.protocol === 'rediss:' ? { tls: {} } : {}),
   };
 }
 

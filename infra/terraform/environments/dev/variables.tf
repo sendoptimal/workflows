@@ -14,17 +14,23 @@ variable "image_tag" {
   default     = "dev"
 }
 
-# The api service autoscales on CPU between these bounds (raise the max to
-# load-test for yourself). The worker service is pinned to 1 (role=all has the
-# singleton refresher/reaper), so it has no scaling knob.
-variable "api_min_count" {
+# The API is Lambda (scales automatically on concurrency — no knob). The worker
+# RUNS lane autoscales on ncb.runs backlog between these bounds; raise the max to
+# load-test scaling for yourself. The singleton worker lane stays pinned at 1.
+variable "worker_runs_min" {
   type    = number
   default = 1
 }
 
-variable "api_max_count" {
+variable "worker_runs_max" {
   type    = number
-  default = 3
+  default = 4
+}
+
+variable "runs_backlog_per_task" {
+  description = "Target ncb.runs backlog per worker-runs task before scaling out."
+  type        = number
+  default     = 100
 }
 
 variable "web_origin" {
@@ -51,6 +57,17 @@ variable "ncb_kek" {
 }
 
 variable "better_auth_secret" {
+  type      = string
+  sensitive = true
+}
+
+# Upstash REST endpoint + token — used by the queue-depth metric Lambda that
+# drives dev worker-runs autoscaling.
+variable "upstash_rest_url" {
+  type = string
+}
+
+variable "upstash_rest_token" {
   type      = string
   sensitive = true
 }

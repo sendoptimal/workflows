@@ -76,12 +76,6 @@ variable "additional_env" {
 
 # ---- Sizing / scaling knobs ----
 
-variable "api_ondemand_base" {
-  description = "On-demand task floor for the API (rides through Spot reclamation). 0 = pure Spot."
-  type        = number
-  default     = 0
-}
-
 variable "runs_max" {
   description = "Max worker-runs tasks under load."
   type        = number

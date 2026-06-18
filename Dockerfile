@@ -44,7 +44,7 @@ FROM build AS prune
 RUN pnpm install --frozen-lockfile --prod --ignore-scripts \
   --filter "@ncb/api..." --filter "@ncb/worker..."
 
-# ---------- api runtime ----------
+# ---------- api runtime (generic / container) ----------
 FROM base AS api
 ENV NODE_ENV=production
 WORKDIR /app
@@ -52,6 +52,19 @@ WORKDIR /app
 COPY --from=prune /app ./
 EXPOSE 4000
 # Direct node entry — NOT the package.json "start" (which wraps dotenv for local dev).
+CMD ["node", "apps/api/dist/main.js"]
+
+# ---------- api on Lambda (API Gateway + AWS Lambda Web Adapter) ----------
+# The adapter is a Lambda extension that proxies API Gateway HTTP API (v2)
+# events to the Fastify server over localhost — the app runs unchanged. Built
+# as its own target so the ECS worker image is unaffected.
+FROM api AS api-lambda
+COPY --from=public.ecr.aws/awsguru/aws-lambda-adapter:0.8.4 /lambda-adapter /opt/extensions/lambda-adapter
+# Fastify must listen where the adapter probes. /healthz gates readiness.
+ENV API_PORT=8080
+ENV API_HOST=0.0.0.0
+ENV AWS_LWA_PORT=8080
+ENV AWS_LWA_READINESS_CHECK_PATH=/healthz
 CMD ["node", "apps/api/dist/main.js"]
 
 # ---------- worker runtime ----------

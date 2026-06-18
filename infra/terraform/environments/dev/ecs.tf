@@ -1,5 +1,13 @@
 resource "aws_ecs_cluster" "main" {
   name = local.name_prefix
+
+  # Required for the worker-runs backlog-per-task autoscaling: Container Insights
+  # publishes ECS/ContainerInsights RunningTaskCount, which the scaling metric
+  # math divides the queue depth by.
+  setting {
+    name  = "containerInsights"
+    value = "enabled"
+  }
 }
 
 resource "aws_ecs_cluster_capacity_providers" "main" {

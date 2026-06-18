@@ -4,8 +4,7 @@ locals {
   api_image    = "${local.shared.ecr_api_repository_url}:${var.image_tag}"
   worker_image = "${local.shared.ecr_worker_repository_url}:${var.image_tag}"
 
-  # Prod is served on the shared ALB's prod listener port; drop ':80' for clean URLs.
-  api_base_url = local.shared.prod_listener_port == 80 ? "http://${local.shared.alb_dns_name}" : "http://${local.shared.alb_dns_name}:${local.shared.prod_listener_port}"
+  api_base_url = "https://${local.shared.api_domain}"
 
   # Env shared by every task.
   common_env = merge({
@@ -15,45 +14,7 @@ locals {
   }, var.additional_env)
 }
 
-# ---------------- API (behind the ALB) ----------------
-module "api" {
-  source = "../../modules/ecs-service"
-
-  name         = "api"
-  name_prefix  = local.name_prefix
-  region       = var.aws_region
-  cluster_arn  = aws_ecs_cluster.main.arn
-  cluster_name = aws_ecs_cluster.main.name
-  image        = local.api_image
-
-  container_port       = 4000
-  cpu                  = 512
-  memory               = 1024
-  desired_count        = 2
-  min_count            = 2
-  max_count            = 10
-  cpu_target           = 60
-  request_target       = 200
-  alb_arn_suffix       = local.shared.alb_arn_suffix
-  tg_arn_suffix        = aws_lb_target_group.api.arn_suffix
-  alb_target_group_arn = aws_lb_target_group.api.arn
-  health_check_grace   = 60
-  ondemand_base        = var.api_ondemand_base
-
-  execution_role_arn = aws_iam_role.execution.arn
-  task_role_arn      = aws_iam_role.task.arn
-  subnet_ids         = local.shared.public_subnet_ids
-  security_group_ids = [local.shared.prod_api_sg_id]
-
-  environment = merge(local.common_env, {
-    API_PORT            = "4000"
-    API_HOST            = "0.0.0.0"
-    NCB_PUBLIC_BASE_URL = local.api_base_url
-    BETTER_AUTH_URL     = local.api_base_url
-    NEXT_PUBLIC_APP_URL = var.web_origin
-  })
-  secrets = local.secret_arns
-}
+# The API runs on Lambda + API Gateway — see lambda.tf. Workers below.
 
 # ---------------- worker: runs (CPU-heavy, scales on ncb.runs backlog) -------
 module "worker_runs" {

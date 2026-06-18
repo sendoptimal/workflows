@@ -1,136 +1,102 @@
 # Wishflow infrastructure (Terraform)
 
-AWS hosts the **API + workers** on ECS Fargate (Spot). The frontend is on
-Vercel; Redis is **Upstash**; Postgres is **Neon** — both are referenced (you
-create them in their consoles and paste connection strings into
-`terraform.tfvars`). Every container is the same image built from the repo's
-root `Dockerfile` (`api` + `worker` targets).
+AWS hosts the **API (Lambda + API Gateway)** and the **workers (ECS Fargate Spot)**.
+Frontend is on Vercel; Redis is **Upstash**; Postgres is **Neon** (both referenced —
+you create them in their consoles and paste connection strings into `terraform.tfvars`).
+All images are built from the repo's root `Dockerfile`.
 
 ## Layout
 
 ```
 modules/
-  ecs-service/    Reusable Fargate service: task def + Spot service + logs + autoscaling
-  queue-metrics/  Lambda that publishes BullMQ queue depth → CloudWatch (drives worker scaling)
+  lambda-api/     API as a container Lambda + API Gateway HTTP API + custom domain
+  ecs-service/    A worker as a Fargate Spot service (+ autoscaling)
+  queue-metrics/  Lambda publishing BullMQ queue depth → CloudWatch (drives worker scaling)
 environments/
-  shared/   VPC, the ONE shared ALB, security groups, ECR repos, GitHub OIDC deploy role   ← apply first
-  prod/     ECS cluster: api + 4 dedicated worker-role services, autoscaled
-  dev/      ECS cluster: api + worker(all), small
+  shared/   VPC, worker SGs, API TLS cert (ACM), ECR repos, GitHub OIDC deploy role   ← apply first
+  prod/     api Lambda (api.nagasai.in) + 4 dedicated worker-role ECS services
+  dev/      api Lambda (dev-api.nagasai.in) + worker(all) singleton + scalable worker-runs
 ```
 
-`prod` and `dev` both read `shared` via `terraform_remote_state` (local backend
-by default). **Apply order: `shared` → then `prod` and/or `dev`.**
+`prod`/`dev` read `shared` via `terraform_remote_state` (local backend). **No ALB.**
 
 ## Architecture
 
-- **API and workers are separate services everywhere.** They never share a task.
-- **Each environment is its own ECS cluster** on **Fargate Spot** (cost). They
-  share **one ALB** (in `shared`); with no custom domain yet, environments are
-  separated by listener port: **prod → `:80`**, **dev → `:8080`**.
+- **API → Lambda** (container image; Fastify runs unchanged behind the AWS Lambda
+  Web Adapter) **+ API Gateway HTTP API + custom domain.** Runs outside any VPC →
+  reaches Upstash/Neon over the internet, no NAT. Scales automatically on concurrency.
+- **Workers → ECS Fargate Spot.** No inbound, egress-only SGs. BullMQ stays as-is
+  (persistent consumers, the reliability layer we built).
+- **One ACM cert** in `shared` covers `api.nagasai.in` + `dev-api.nagasai.in`.
 
-### prod — every worker role is a dedicated, independently-scaling service
+### prod workers (each a dedicated, independently-scaling service)
 
-| service              | role                        | replicas       | scaling signal                      |
-| -------------------- | --------------------------- | -------------- | ----------------------------------- |
-| `api`                | HTTP API (ALB)              | 2→10           | ALB requests/target + CPU           |
-| `worker-runs`        | `runs` (flow execution)     | 1→20           | **ncb.runs backlog per task** + CPU |
-| `worker-triggers`    | `triggers` (scheduler)      | 1→2            | CPU                                 |
-| `worker-poller`      | `poller` (polling triggers) | 1→4            | **ncb.polls backlog per task**      |
-| `worker-maintenance` | `refresher` + `reaper`      | **1 (pinned)** | none — see below                    |
+| service              | role                 | replicas       | scaling signal                  |
+| -------------------- | -------------------- | -------------- | ------------------------------- |
+| `worker-runs`        | `runs`               | 1→20           | **ncb.runs backlog/task** + CPU |
+| `worker-triggers`    | `triggers`           | 1→2            | CPU                             |
+| `worker-poller`      | `poller`             | 1→4            | **ncb.polls backlog/task**      |
+| `worker-maintenance` | `refresher`+`reaper` | **1 (pinned)** | singletons — not scaled         |
 
-`worker-maintenance` is **deliberately not autoscaled**: the token refresher and
-the orphaned-run reaper are singletons and must not run as parallel copies. It
-keeps a small on-demand base so it survives Spot reclamation.
+### dev workers
 
-### dev — same shape, minimal
+| service       | role   | replicas                                                     |
+| ------------- | ------ | ------------------------------------------------------------ | ------------------------- |
+| `worker`      | `all`  | **1 (pinned)** — triggers/poller/refresher/reaper singletons |
+| `worker-runs` | `runs` | 1→`worker_runs_max`                                          | **ncb.runs backlog/task** |
 
-| service  | role                              | replicas       |
-| -------- | --------------------------------- | -------------- |
-| `api`    | HTTP API (ALB `:8080`)            | 1→3 (CPU)      |
-| `worker` | `all` (every role in one process) | **1 (pinned)** |
+Dev gets the same load-based worker scaling as prod, via a dev-scoped metric
+namespace (`Wishflow/Queues-dev`) so dev/prod metrics never collide.
 
-The dev worker runs `NCB_WORKER_ROLE=all`, so it's a singleton for the same
-reason maintenance is in prod. Need to load-test worker scaling? That's what
-prod's per-role split is for.
-
-### How scaling answers "1 workflow vs 500 workflows"
-
-Worker scaling keys off **queue backlog per task**, not per-user or per-flow. A
-1-minute Lambda (`modules/queue-metrics`) reads `LLEN`/`ZCARD` of the BullMQ
-queues from Upstash's REST API and publishes `QueueDepth` to CloudWatch. The
-`worker-runs` / `worker-poller` services target-track `QueueDepth / RunningTaskCount`:
-backlog rises → tasks scale out → backlog drains → scale back in. So whether one
-tenant fires 500 flows or 500 tenants fire one, capacity tracks total load. The
-`api` scales independently on request rate.
-
-## Prerequisites
-
-1. **Upstash Redis** → copy the `rediss://` URL and the REST URL + token.
-2. **Neon Postgres** → copy the `postgres://...?sslmode=require` URL.
-3. `NCB_KEK` — base64 of 32 random bytes (`openssl rand -base64 32`). Must match
-   the key that encrypted existing connections.
-4. (Optional) S3 backend bucket + DynamoDB lock table; then uncomment the
-   `backend "s3"` blocks in each `versions.tf` and `terraform init -migrate-state`.
-
-## First deploy
+## First deploy (order matters)
 
 ```bash
-# 0. Shared platform (VPC, ALB, ECR, OIDC deploy role) — once.
+# 1. Shared (VPC, ECR, OIDC role, ACM cert request).
 cd environments/shared && terraform init && terraform apply
-#    Note the github_deploy_role_arn output.
-
-# 1. Configure CI (one-time, in the GitHub repo):
-#    Create Environments "prod" and "dev", each with secrets:
-#      AWS_DEPLOY_ROLE_ARN = <github_deploy_role_arn>
-#      DATABASE_URL        = <that env's Neon URL>
-
-# 2. First image push + apply. CI does this on every push to main, but for the
-#    very first apply the services need an image to pull:
-ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
-REGION=us-east-1; REG=$ACCOUNT.dkr.ecr.$REGION.amazonaws.com
-aws ecr get-login-password --region $REGION | docker login --username AWS --password-stdin $REG
-docker build --target api    -t $REG/wishflow-api:prod    .
-docker build --target worker -t $REG/wishflow-worker:prod .
-docker push $REG/wishflow-api:prod && docker push $REG/wishflow-worker:prod
-
-# 3. Apply the environment.
-cd ../prod && cp terraform.tfvars.example terraform.tfvars   # fill in
-terraform init && terraform apply
-#    outputs.api_url is the ALB URL → point Vercel at it.
+terraform output github_deploy_role_arn      # → GitHub secret AWS_DEPLOY_ROLE_ARN
+terraform output acm_validation_records       # → add at your registrar to ISSUE the cert
 ```
 
-`dev` is the same, against its own `terraform.tfvars` and the `:dev` image tag.
+**At your registrar (nagasai.in):** add the `acm_validation_records` CNAME(s) and
+wait until the cert shows **Issued** in ACM. The API Gateway custom domains require
+an issued cert, so don't apply prod/dev before then.
+
+```bash
+# 2. GitHub repo → Settings → Environments: create "prod" and "dev", each with
+#    AWS_DEPLOY_ROLE_ARN and DATABASE_URL secrets.
+
+# 3. Seed images: run Actions → Deploy → (env). It builds+pushes the api + worker
+#    images to ECR. The lambda/ecs update steps "skip — not created yet" on this
+#    first run; that's expected (Terraform creates them next from these images).
+
+# 4. Apply the environment (creates the Lambda from the pushed image + ECS workers).
+cd ../dev && cp terraform.tfvars.example terraform.tfvars   # fill in
+terraform init && terraform apply
+terraform output api_domain_target            # → CNAME dev-api.nagasai.in at this
+
+# 5. Re-run Actions → Deploy → (env). Now it updates the live Lambda + services.
+```
+
+After that, **every push to `main` auto-deploys prod**; dev is `workflow_dispatch`.
+Point the Vercel frontend at `https://api.nagasai.in` (prod) / `https://dev-api.nagasai.in` (dev).
 
 ## CI/CD (`.github/workflows/deploy.yml`)
 
-Keyless via GitHub OIDC (no static AWS keys). On every push to `main`:
+Keyless OIDC. On push to `main` (prod) or manual dispatch (dev):
 
-1. **`checks`** — `format:check`, `lint`, `typecheck`, `test`, `test:contracts`,
-   `build`. The deploy job does not start unless these pass.
-2. **`deploy`** — build/push `api` + `worker` images (`<env>` channel tag +
-   `<env>-<sha>`), `prisma migrate deploy` against Neon, then
-   `aws ecs update-service --force-new-deployment` on every service. Fargate
-   pulls the new image; no Terraform run is needed for app deploys.
+1. **`checks`** — format/lint/typecheck/test/contracts/build. Deploy is gated on these.
+2. **`deploy`** — build+push `api` (Lambda image) and `worker` images to ECR,
+   `prisma migrate deploy` against Neon, then **`lambda update-function-code`** for
+   the API and **`ecs update-service --force-new-deployment`** for the workers.
 
-prod deploys automatically on push to `main`; dev is `workflow_dispatch`
-(pick the `dev` environment). Roll back by re-running with a pinned
-`image_tag=<env>-<sha>` (`terraform apply`) or re-pushing a known-good image.
+## Notes
 
-## Adding HTTPS / a domain later
-
-Today the ALB is HTTP-only (no domain → no trusted ACM cert). With a domain in
-Route53, switch to a single `:443` listener with an ACM cert and **host-based**
-routing (`api.<domain>` → prod TG, `dev-api.<domain>` → dev TG), then close
-`:80`/`:8080` on the ALB security group in `shared`. The clusters, services, and
-target groups don't change.
-
-## Cost notes (Spot + credits)
-
-- All tasks run on **Fargate Spot**. Workers drain gracefully on the 2-min
-  interruption signal, and BullMQ retries + the reaper recover any interrupted
-  run, so reclamation is safe.
-- **No NAT gateway** — tasks run in public subnets with locked-down security
-  groups (only the ALB can reach the API; workers have no inbound).
-- One **shared ALB** across both environments.
-- The prod `worker-maintenance` singleton keeps a small on-demand base so it
-  survives Spot reclamation.
+- **Neon pooling:** the Lambda API can fan out to many concurrent invocations —
+  use Neon's **pooled** connection string (`...-pooler.neon.tech`) for `database_url`.
+- **Secrets:** workers get them via SSM injection; the Lambda gets them as
+  (encrypted-at-rest) env vars. Both from the same `terraform.tfvars`.
+- **Rollback:** per stack, `terraform apply ... || terraform destroy ...`. Tear down
+  order is **dev/prod before shared** (they depend on it). ECR/S3 have
+  force-delete/destroy so teardown never gets stuck on images/objects.
+- **Cost:** API scales to zero (Lambda); only the worker tasks are always-on
+  (Fargate Spot, a few $/mo). No ALB, no NAT.

@@ -25,7 +25,6 @@ better_auth_secret = "<random-long-string>"
 # }
 
 # ---- Optional sizing overrides ----
-# api_ondemand_base     = 1   # keep 1 API task on-demand through Spot reclaim
 # runs_max              = 20
 # runs_backlog_per_task = 100
 # polls_max             = 4
