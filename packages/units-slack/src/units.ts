@@ -105,6 +105,10 @@ export const postMessage = defineUnit({
       title: 'Unfurl links',
       description: 'Show rich previews for links in the message.',
     }),
+    unfurl_media: z.boolean().optional().meta({
+      title: 'Unfurl media',
+      description: 'Show rich previews for media (images, video) links in the message.',
+    }),
   }),
   outputs: postOutput,
   loadOptions: { channel: loadChannels },
@@ -122,6 +126,7 @@ export const postMessage = defineUnit({
         ...(ctx.inputs.thread_ts ? { thread_ts: ctx.inputs.thread_ts } : {}),
         ...(ctx.inputs.reply_broadcast ? { reply_broadcast: true } : {}),
         ...(ctx.inputs.unfurl_links !== undefined ? { unfurl_links: ctx.inputs.unfurl_links } : {}),
+        ...(ctx.inputs.unfurl_media !== undefined ? { unfurl_media: ctx.inputs.unfurl_media } : {}),
       },
     );
     return { ok: res.ok, channel: res.channel, ts: res.ts };
@@ -148,15 +153,20 @@ export const sendDm = defineUnit({
     if (payload.text === undefined && payload.blocks === undefined) {
       throw new Error('Provide a text message or Block Kit blocks to send.');
     }
-    const opened = await slackApi<{ ok: boolean; channel: { id: string } }>(
+    const opened = await slackApi<{ ok: boolean; channel?: { id?: string } }>(
       ctx,
       'conversations.open',
-      { users: ctx.inputs.user },
+      // `return_im: true` guarantees a full `channel` object in the response.
+      { users: ctx.inputs.user, return_im: true },
     );
+    const channelId = opened.channel?.id;
+    if (!channelId) {
+      throw new Error('Slack did not return a DM channel for that user.');
+    }
     const res = await slackApi<{ ok: boolean; channel: string; ts: string }>(
       ctx,
       'chat.postMessage',
-      { channel: opened.channel.id, ...payload },
+      { channel: channelId, ...payload },
     );
     return { ok: res.ok, channel: res.channel, ts: res.ts };
   },
@@ -215,7 +225,9 @@ export const addReaction = defineUnit({
     const res = await slackApi<{ ok: boolean }>(ctx, 'reactions.add', {
       channel: ctx.inputs.channel,
       timestamp: ctx.inputs.timestamp,
-      name: ctx.inputs.name.replace(/:/g, ''),
+      // Trim only wrapping colons; an emoji like `thumbsup::skin-tone-2` keeps
+      // its significant internal `::`.
+      name: ctx.inputs.name.replace(/^:+|:+$/g, ''),
     });
     return { ok: res.ok };
   },

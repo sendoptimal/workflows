@@ -63,14 +63,11 @@ resource "aws_iam_role_policy" "github_deploy" {
         Sid    = "EcsRedeploy"
         Effect = "Allow"
         Action = ["ecs:UpdateService", "ecs:DescribeServices"]
-        # Prod cluster services (cluster name = "<project>-prod").
-        Resource = "arn:aws:ecs:${data.aws_region.current.name}:${local.acct}:service/${var.project}-prod/*"
-      },
-      {
-        Sid      = "DevInstanceRefresh"
-        Effect   = "Allow"
-        Action   = ["autoscaling:StartInstanceRefresh", "autoscaling:DescribeAutoScalingGroups", "autoscaling:DescribeInstanceRefreshes"]
-        Resource = "*"
+        # Services in both the prod and dev clusters.
+        Resource = [
+          "arn:aws:ecs:${data.aws_region.current.name}:${local.acct}:service/${var.project}-prod/*",
+          "arn:aws:ecs:${data.aws_region.current.name}:${local.acct}:service/${var.project}-dev/*",
+        ]
       },
     ]
   })

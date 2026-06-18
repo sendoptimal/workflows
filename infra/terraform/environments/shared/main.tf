@@ -115,16 +115,16 @@ resource "aws_security_group" "prod_worker" {
   tags = { Name = "${local.name}-prod-worker" }
 }
 
-# Dev box — the ALB reaches the published host port :80; SSM handles shell access.
-resource "aws_security_group" "dev" {
-  name        = "${local.name}-dev"
-  description = "Dev instance: ALB -> :80"
+# Dev API tasks — only the ALB may reach :4000 (the Fargate container port).
+resource "aws_security_group" "dev_api" {
+  name        = "${local.name}-dev-api"
+  description = "Dev API tasks: ALB -> :4000"
   vpc_id      = aws_vpc.main.id
 
   ingress {
     description     = "From ALB"
-    from_port       = 80
-    to_port         = 80
+    from_port       = 4000
+    to_port         = 4000
     protocol        = "tcp"
     security_groups = [aws_security_group.alb.id]
   }
@@ -134,7 +134,22 @@ resource "aws_security_group" "dev" {
     protocol    = "-1"
     cidr_blocks = ["0.0.0.0/0"]
   }
-  tags = { Name = "${local.name}-dev" }
+  tags = { Name = "${local.name}-dev-api" }
+}
+
+# Dev worker tasks — no inbound, egress only (mirrors prod worker isolation).
+resource "aws_security_group" "dev_worker" {
+  name        = "${local.name}-dev-worker"
+  description = "Dev worker tasks: egress only"
+  vpc_id      = aws_vpc.main.id
+
+  egress {
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+  tags = { Name = "${local.name}-dev-worker" }
 }
 
 # ---------------- Shared ALB ----------------

@@ -1,4 +1,4 @@
-# Build + push the api/worker images and redeploy.
+# Build + push the api/worker images and redeploy — but only AFTER CI checks pass.
 #
 # Auth is keyless via GitHub OIDC → the AWS role created in
 # infra/terraform/environments/shared (output: github_deploy_role_arn).
@@ -36,9 +36,30 @@ permissions:
 env:
   AWS_REGION: us-east-1
   PROJECT: wishflow
+  NODE_VERSION: '22'
+  PNPM_VERSION: '10.18.2'
 
 jobs:
+  # Gate: the same checks CI runs. Deploy does not start unless these pass.
+  checks:
+    name: CI checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with: { version: '${{ env.PNPM_VERSION }}' }
+      - uses: actions/setup-node@v4
+        with: { node-version: '${{ env.NODE_VERSION }}', cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm format:check
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm test:contracts
+      - run: pnpm build
+
   deploy:
+    needs: checks
     runs-on: ubuntu-latest
     environment: ${{ github.event.inputs.environment || 'prod' }}
     steps:
@@ -75,32 +96,31 @@ jobs:
           done
 
       # Run migrations BEFORE redeploying so new code meets the new schema.
+      - uses: pnpm/action-setup@v4
+        with: { version: '${{ env.PNPM_VERSION }}' }
       - uses: actions/setup-node@v4
-        with:
-          node-version: 24
+        with: { node-version: '${{ env.NODE_VERSION }}', cache: pnpm }
       - name: Run database migrations
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: |
-          corepack enable
           pnpm install --frozen-lockfile --filter "@ncb/db..."
           pnpm --filter @ncb/db exec prisma migrate deploy
 
-      - name: Redeploy (prod = ECS rolling, dev = ASG instance refresh)
+      - name: Redeploy ECS services (rolling, picks up the new image)
         run: |
           set -euo pipefail
           if [ "$ENVIRONMENT" = "prod" ]; then
             cluster="$PROJECT-prod"
-            for svc in api worker-runs worker-triggers worker-poller worker-maintenance; do
-              aws ecs update-service \
-                --cluster "$cluster" \
-                --service "$PROJECT-prod-$svc" \
-                --force-new-deployment >/dev/null
-              echo "redeployed $PROJECT-prod-$svc"
-            done
+            services="api worker-runs worker-triggers worker-poller worker-maintenance"
           else
-            aws autoscaling start-instance-refresh \
-              --auto-scaling-group-name "$PROJECT-dev" \
-              --preferences '{"MinHealthyPercentage":0}' >/dev/null
-            echo "started instance refresh for $PROJECT-dev"
+            cluster="$PROJECT-dev"
+            services="api worker"
           fi
+          for svc in $services; do
+            aws ecs update-service \
+              --cluster "$cluster" \
+              --service "$cluster-$svc" \
+              --force-new-deployment >/dev/null
+            echo "redeployed $cluster-$svc"
+          done

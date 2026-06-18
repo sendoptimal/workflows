@@ -1,12 +1,11 @@
 # Copy to terraform.tfvars and fill in. Do NOT commit terraform.tfvars.
 
-aws_region    = "us-east-1"
-image_tag     = "dev"
-instance_type = "t3.small"
+aws_region = "us-east-1"
+image_tag  = "dev"
 
-# Single instance by default. Raise max_size to load-test scaling.
-min_size = 1
-max_size = 1
+# api service autoscales on CPU between these; worker is pinned to 1.
+api_min_count = 1
+api_max_count = 3
 
 web_origin = "http://localhost:3000"
 

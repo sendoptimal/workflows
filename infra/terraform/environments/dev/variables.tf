@@ -14,27 +14,17 @@ variable "image_tag" {
   default     = "dev"
 }
 
-variable "instance_type" {
-  description = "Spot instance type for the dev box."
-  type        = string
-  default     = "t3.small"
-}
-
-# Single instance by default. Bump max_size to load-test scaling for yourself;
-# the ASG registers every instance into the dev ALB target group.
-variable "min_size" {
+# The api service autoscales on CPU between these bounds (raise the max to
+# load-test for yourself). The worker service is pinned to 1 (role=all has the
+# singleton refresher/reaper), so it has no scaling knob.
+variable "api_min_count" {
   type    = number
   default = 1
 }
 
-variable "max_size" {
+variable "api_max_count" {
   type    = number
-  default = 1
-}
-
-variable "root_volume_size" {
-  type    = number
-  default = 20
+  default = 3
 }
 
 variable "web_origin" {

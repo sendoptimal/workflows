@@ -30,8 +30,12 @@ output "prod_worker_sg_id" {
   value = aws_security_group.prod_worker.id
 }
 
-output "dev_sg_id" {
-  value = aws_security_group.dev.id
+output "dev_api_sg_id" {
+  value = aws_security_group.dev_api.id
+}
+
+output "dev_worker_sg_id" {
+  value = aws_security_group.dev_worker.id
 }
 
 output "ecr_api_repository_url" {
