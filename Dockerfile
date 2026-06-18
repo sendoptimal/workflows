@@ -13,6 +13,9 @@
 FROM node:24-slim AS base
 ENV PNPM_HOME=/pnpm
 ENV PATH=$PNPM_HOME:$PATH
+# Non-interactive pnpm (allows the --prod reinstall in the prune stage to remove
+# the existing modules dir without a TTY).
+ENV CI=true
 # openssl + ca-certificates: required by Prisma's query engine and for TLS to
 # Upstash (rediss://) and Neon (sslmode=require).
 RUN apt-get update \

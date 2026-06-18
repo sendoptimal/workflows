@@ -81,7 +81,7 @@ resource "aws_security_group" "alb" {
 # Prod API tasks — only the ALB may reach :4000 (the container port).
 resource "aws_security_group" "prod_api" {
   name        = "${local.name}-prod-api"
-  description = "Prod API tasks: ALB -> :4000"
+  description = "Prod API tasks: ALB to :4000"
   vpc_id      = aws_vpc.main.id
 
   ingress {
@@ -118,7 +118,7 @@ resource "aws_security_group" "prod_worker" {
 # Dev API tasks — only the ALB may reach :4000 (the Fargate container port).
 resource "aws_security_group" "dev_api" {
   name        = "${local.name}-dev-api"
-  description = "Dev API tasks: ALB -> :4000"
+  description = "Dev API tasks: ALB to :4000"
   vpc_id      = aws_vpc.main.id
 
   ingress {
@@ -167,6 +167,7 @@ resource "aws_lb" "main" {
 resource "aws_ecr_repository" "api" {
   name                 = "${local.name}-api"
   image_tag_mutability = "MUTABLE"
+  force_delete         = true # allow `terraform destroy` even with images present
   image_scanning_configuration {
     scan_on_push = true
   }
@@ -175,6 +176,7 @@ resource "aws_ecr_repository" "api" {
 resource "aws_ecr_repository" "worker" {
   name                 = "${local.name}-worker"
   image_tag_mutability = "MUTABLE"
+  force_delete         = true # allow `terraform destroy` even with images present
   image_scanning_configuration {
     scan_on_push = true
   }
