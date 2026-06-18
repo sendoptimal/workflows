@@ -54,7 +54,9 @@ export function defineUnitPack(def: DefineUnitPackInput): UnitPackDefinition {
       throw new UnitDefinitionError(`pack "${def.key}" contains a non-OAuth2 provider entry`);
     }
     if (oauthKeys.has(p.key)) {
-      throw new UnitDefinitionError(`duplicate OAuth2 provider key "${p.key}" in pack "${def.key}"`);
+      throw new UnitDefinitionError(
+        `duplicate OAuth2 provider key "${p.key}" in pack "${def.key}"`,
+      );
     }
     oauthKeys.add(p.key);
   }

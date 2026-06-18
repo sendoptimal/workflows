@@ -3,7 +3,9 @@ import { computeIdempotencyKey } from '../ctx/idempotency.js';
 
 describe('computeIdempotencyKey', () => {
   it('is deterministic', () => {
-    expect(computeIdempotencyKey('run-1', 'step-a', 1)).toBe(computeIdempotencyKey('run-1', 'step-a', 1));
+    expect(computeIdempotencyKey('run-1', 'step-a', 1)).toBe(
+      computeIdempotencyKey('run-1', 'step-a', 1),
+    );
   });
 
   it('changes when any input changes', () => {

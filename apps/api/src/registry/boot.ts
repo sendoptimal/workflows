@@ -5,8 +5,7 @@ import { UnitRegistry } from './registry.js';
 
 export function defaultWorkspaceRoots(): string[] {
   const fromEnv = process.env.NCB_WORKSPACE_ROOT;
-  const repoRoot =
-    fromEnv ?? resolve(fileURLToPath(new URL('../../../..', import.meta.url)));
+  const repoRoot = fromEnv ?? resolve(fileURLToPath(new URL('../../../..', import.meta.url)));
   return [resolve(repoRoot, 'packages'), resolve(repoRoot, 'apps')];
 }
 

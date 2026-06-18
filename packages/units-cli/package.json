@@ -3,10 +3,14 @@
   "version": "0.0.0",
   "description": "Scaffolding CLI for new unit packs",
   "type": "module",
-  "bin": { "ncb-units": "./dist/cli.js" },
+  "bin": {
+    "ncb-units": "./dist/cli.js"
+  },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
-  "files": ["dist"],
+  "files": [
+    "dist"
+  ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "dev": "tsc -p tsconfig.json --watch",

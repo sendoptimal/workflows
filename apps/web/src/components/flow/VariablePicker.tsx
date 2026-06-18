@@ -29,12 +29,22 @@ export function VariablePicker({ upstream, samples, onPick, onClose }: VariableP
   // Flat filtered list across all steps
   const flatFiltered = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    const out: { stepNumber: number; stepName: string; nodeId: string; path: string; value: unknown }[] = [];
+    const out: {
+      stepNumber: number;
+      stepName: string;
+      nodeId: string;
+      path: string;
+      value: unknown;
+    }[] = [];
     for (const g of groups) {
       for (const f of g.fields) {
-        if (!needle ||
+        if (
+          !needle ||
           f.path.toLowerCase().includes(needle) ||
-          String(f.value ?? '').toLowerCase().includes(needle)) {
+          (typeof f.value === 'string' ? f.value : JSON.stringify(f.value ?? ''))
+            .toLowerCase()
+            .includes(needle)
+        ) {
           out.push({
             stepNumber: g.stepNumber,
             stepName: g.step.displayName,
@@ -51,7 +61,8 @@ export function VariablePicker({ upstream, samples, onPick, onClose }: VariableP
   const isSearching = q.trim().length > 0;
 
   return (
-    <div className="flex w-[240px] flex-col overflow-hidden rounded-xl border border-border bg-card shadow-2xl ring-1 ring-black/10"
+    <div
+      className="flex w-[240px] flex-col overflow-hidden rounded-xl border border-border bg-card shadow-2xl ring-1 ring-black/10"
       style={{ maxHeight: '55vh' }}
     >
       {/* Header */}
@@ -118,7 +129,12 @@ function StepGroup({
   onPick,
   onClose,
 }: {
-  group: { step: NodeDraft; stepNumber: number; sampled: boolean; fields: { path: string; value: unknown }[] };
+  group: {
+    step: NodeDraft;
+    stepNumber: number;
+    sampled: boolean;
+    fields: { path: string; value: unknown }[];
+  };
   onPick: (token: string) => void;
   onClose: () => void;
 }) {
@@ -133,10 +149,12 @@ function StepGroup({
         onClick={() => setCollapsed((c) => !c)}
         className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-muted/50"
       >
-        <span className={cn(
-          'grid h-4 w-4 shrink-0 place-items-center rounded text-[9px] font-bold',
-          isTrigger ? 'bg-orange-100 text-orange-600' : 'bg-blue-100 text-blue-600',
-        )}>
+        <span
+          className={cn(
+            'grid h-4 w-4 shrink-0 place-items-center rounded text-[9px] font-bold',
+            isTrigger ? 'bg-orange-100 text-orange-600' : 'bg-blue-100 text-blue-600',
+          )}
+        >
           {group.stepNumber}
         </span>
         <span className="flex-1 truncate text-[11px] font-semibold text-foreground">
@@ -148,8 +166,14 @@ function StepGroup({
           <span className="shrink-0 text-[9px] text-muted-foreground/50">not tested</span>
         )}
         <svg
-          className={cn('h-3 w-3 shrink-0 text-muted-foreground/40 transition-transform', collapsed && '-rotate-90')}
-          fill="none" viewBox="0 0 12 12" stroke="currentColor" strokeWidth={2}
+          className={cn(
+            'h-3 w-3 shrink-0 text-muted-foreground/40 transition-transform',
+            collapsed && '-rotate-90',
+          )}
+          fill="none"
+          viewBox="0 0 12 12"
+          stroke="currentColor"
+          strokeWidth={2}
         >
           <path strokeLinecap="round" d="M2 4l4 4 4-4" />
         </svg>
@@ -206,13 +230,14 @@ function FieldRow({
     <button
       type="button"
       title={token}
-      onClick={() => { onPick(token); onClose(); }}
+      onClick={() => {
+        onPick(token);
+        onClose();
+      }}
       className="group flex w-full items-baseline gap-2 px-3 py-1.5 text-left transition-colors hover:bg-accent"
     >
       {stepNumber ? (
-        <span className="shrink-0 text-[9px] font-bold text-muted-foreground/50">
-          {stepNumber}
-        </span>
+        <span className="shrink-0 text-[9px] font-bold text-muted-foreground/50">{stepNumber}</span>
       ) : null}
       <span className="flex-1 min-w-0">
         <span className="block truncate text-[11px] font-medium text-foreground group-hover:text-primary">

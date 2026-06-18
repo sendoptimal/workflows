@@ -1,21 +1,21 @@
 ---
 sidebar_position: 1
-title: "@ncb/sdk"
+title: '@ncb/sdk'
 ---
 
 # @ncb/sdk
 
-The **public-shape API** that every unit pack is built against. Internal-only — there is no external developer SDK. The SDK is a *type contract*; the engine injects concrete implementations of those types at runtime.
+The **public-shape API** that every unit pack is built against. Internal-only — there is no external developer SDK. The SDK is a _type contract_; the engine injects concrete implementations of those types at runtime.
 
 ## Exports
 
 Subpath map (`packages/sdk/package.json`):
 
-| Specifier | What's there |
-|---|---|
-| `@ncb/sdk` | `defineUnit`, `defineVersionedUnit`, `defineTrigger`, `defineUnitPack`, `defineOAuth2Provider`, `defineAuthScheme`, all types, errors, brand symbols, `SDK_PACKAGE_VERSION`, `computeIdempotencyKey`, capability types (`SafeFetch`, `KvStore`, `Suspender`, `RunContext`), trigger types (`PollingTriggerDefinition`, `PollContext`, `PollResult`, `WebhookTriggerDefinition`, `WebhookLifecycleContext`, `WebhookRegistration`, `WebhookVerifyContext`), `AuthSchemeDefinition` |
-| `@ncb/sdk/pii` | `pii(...)`, `parsePii(...)`, `PiiTag` |
-| `@ncb/sdk/signatures` | `verifyHmac`, `verifyHmacSha256`, `verifyStripeSignature`, `verifyGithubSignature` |
+| Specifier             | What's there                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@ncb/sdk`            | `defineUnit`, `defineVersionedUnit`, `defineTrigger`, `defineUnitPack`, `defineOAuth2Provider`, `defineAuthScheme`, all types, errors, brand symbols, `SDK_PACKAGE_VERSION`, `computeIdempotencyKey`, capability types (`SafeFetch`, `KvStore`, `Suspender`, `RunContext`), trigger types (`PollingTriggerDefinition`, `PollContext`, `PollResult`, `WebhookTriggerDefinition`, `WebhookLifecycleContext`, `WebhookRegistration`, `WebhookVerifyContext`), `AuthSchemeDefinition` |
+| `@ncb/sdk/pii`        | `pii(...)`, `parsePii(...)`, `PiiTag`                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `@ncb/sdk/signatures` | `verifyHmac`, `verifyHmacSha256`, `verifyStripeSignature`, `verifyGithubSignature`                                                                                                                                                                                                                                                                                                                                                                                                |
 
 Internal file layout (not all surfaced as separate import paths):
 
@@ -86,12 +86,16 @@ defineTrigger({
   type: 'webhook',
   key: 'github.push',
   displayName: 'GitHub push',
-  sampleSchema: z.object({ /* webhook body */ }),
+  sampleSchema: z.object({
+    /* webhook body */
+  }),
   register: async (ctx) => {
     // Call external API to create webhook, return { externalId, signingKey? }
     return { externalId: 'hook_123', signingKey: 'whsec_...' };
   },
-  unregister: async (ctx) => { /* DELETE the webhook at provider */ },
+  unregister: async (ctx) => {
+    /* DELETE the webhook at provider */
+  },
   verify: (ctx) => {
     // Verify inbound webhook signature; throw to reject
     verifyGithubSignature(ctx.raw, ctx.headers, ctx.signingKey);
@@ -136,7 +140,7 @@ Packs that need OAuth (Gmail, Pipedrive, Drive, GitHub, …) declare the provide
 export const googleOAuth = defineOAuth2Provider({
   packKey: 'gmail',
   authorizationUrl: 'https://accounts.google.com/o/oauth2/v2/auth',
-  tokenUrl:         'https://oauth2.googleapis.com/token',
+  tokenUrl: 'https://oauth2.googleapis.com/token',
   scopes: ['https://www.googleapis.com/auth/gmail.send'],
   usePkce: true,
   // optional: customise client-id env-var name, extra params, etc.
@@ -185,7 +189,7 @@ What the engine injects when it calls `unit.run(ctx)`:
 interface RunContext<TInput, TConnection = undefined> {
   // Data
   inputs: TInput;
-  connection: TConnection;            // resolved auth token / OAuth account
+  connection: TConnection; // resolved auth token / OAuth account
 
   // Identity
   runId: string;
@@ -193,17 +197,17 @@ interface RunContext<TInput, TConnection = undefined> {
   nodeId: string;
   attempt: number;
   mode: 'live' | 'test';
-  idempotencyKey: string;             // pre-computed for this attempt
+  idempotencyKey: string; // pre-computed for this attempt
 
   // Capabilities (engine-provided)
   logger: Logger;
-  fetch: SafeFetch;                   // SSRF-guarded
-  kv: KvStore;                        // per-flow get/set/del
+  fetch: SafeFetch; // SSRF-guarded
+  kv: KvStore; // per-flow get/set/del
   recordUsage: (u: UsageRecord) => void;
-  waitFor: Suspender['waitFor'];      // suspend until event
-  sleep:   Suspender['sleep'];        // suspend for duration
+  waitFor: Suspender['waitFor']; // suspend until event
+  sleep: Suspender['sleep']; // suspend for duration
   abortSignal: AbortSignal;
-  emit: (level, msg, meta?) => void;  // structured log to run_events
+  emit: (level, msg, meta?) => void; // structured log to run_events
 }
 ```
 
@@ -216,25 +220,25 @@ interface RunContext<TInput, TConnection = undefined> {
 Every factory tags its output with a `Symbol.for(...)` brand so the registry can identify pack-shaped objects across module boundaries:
 
 ```ts
-UNIT_BRAND           = Symbol.for('ncb.sdk.unit')
-VERSIONED_UNIT_BRAND = Symbol.for('ncb.sdk.versionedUnit')
-TRIGGER_BRAND        = Symbol.for('ncb.sdk.trigger')
-PACK_BRAND           = Symbol.for('ncb.sdk.pack')
+UNIT_BRAND = Symbol.for('ncb.sdk.unit');
+VERSIONED_UNIT_BRAND = Symbol.for('ncb.sdk.versionedUnit');
+TRIGGER_BRAND = Symbol.for('ncb.sdk.trigger');
+PACK_BRAND = Symbol.for('ncb.sdk.pack');
 ```
 
 Runtime guards: `isUnitDefinition`, `isVersionedUnitDefinition`, `isTriggerDefinition`, `isUnitPackDefinition`.
 
 ## Errors
 
-| Error | When |
-|---|---|
-| `UnitDefinitionError` | invalid pack/unit declaration |
-| `UnitInputValidationError` | input failed `inputs.parse(...)` |
+| Error                       | When                               |
+| --------------------------- | ---------------------------------- |
+| `UnitDefinitionError`       | invalid pack/unit declaration      |
+| `UnitInputValidationError`  | input failed `inputs.parse(...)`   |
 | `UnitOutputValidationError` | output failed `outputs.parse(...)` |
-| `SignatureMismatchError` | HMAC compare failed |
-| `SignatureFormatError` | header malformed |
-| `SsrfBlockedError` | `ctx.fetch` blocked a destination |
-| `FetchTimeoutError` | `ctx.fetch` exceeded timeout |
+| `SignatureMismatchError`    | HMAC compare failed                |
+| `SignatureFormatError`      | header malformed                   |
+| `SsrfBlockedError`          | `ctx.fetch` blocked a destination  |
+| `FetchTimeoutError`         | `ctx.fetch` exceeded timeout       |
 
 ## Helpers
 
@@ -279,7 +283,7 @@ export const slackPost = defineUnit({
   connection: SlackWebhookConnection,
   inputs: z.object({
     text: z.string().min(1).max(40_000),
-    user:  z.object({ id: z.string(), email: z.string().email() }).optional(),
+    user: z.object({ id: z.string(), email: z.string().email() }).optional(),
   }),
   outputs: z.object({
     ok: z.literal(true),
@@ -292,7 +296,7 @@ export const slackPost = defineUnit({
       method: 'POST',
       headers: {
         'content-type': 'application/json',
-        'idempotency-key': ctx.idempotencyKey,    // safe under retry
+        'idempotency-key': ctx.idempotencyKey, // safe under retry
       },
       body: JSON.stringify({
         text: ctx.inputs.text,
@@ -315,7 +319,7 @@ export const slackPost = defineUnit({
       ok: true,
       postedBy: ctx.inputs.user && {
         id: ctx.inputs.user.id,
-        email: pii('email')(ctx.inputs.user.email),     // redacted in logs
+        email: pii('email')(ctx.inputs.user.email), // redacted in logs
       },
     };
   },
@@ -344,8 +348,8 @@ Add to [`packages/unit-slack/package.json`](https://github.com/):
 {
   "name": "@ncb/unit-slack",
   "version": "0.1.0",
-  "keywords": ["ncb-unit-pack"],          //  ← discovery gate
-  "exports": { ".": { "import": "./dist/index.js" } }
+  "keywords": ["ncb-unit-pack"], //  ← discovery gate
+  "exports": { ".": { "import": "./dist/index.js" } },
 }
 ```
 

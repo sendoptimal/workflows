@@ -78,7 +78,7 @@ const flows = await prisma.flow.findMany();
 //                       no row matches, no error thrown
 ```
 
-Empty result, not an exception — this is by design. The two exceptions where bare `getPrismaClient()` is the *correct* pattern:
+Empty result, not an exception — this is by design. The two exceptions where bare `getPrismaClient()` is the _correct_ pattern:
 
 - **Webhook trigger bootstrap** (`POST /hooks/:publicId`) — `publicId` is itself the credential; the lookup must happen before tenant context exists, then `enterTenant` is called.
 - **Scheduler boot** (`syncSchedulers` in the worker) — system-level reader, no user session.

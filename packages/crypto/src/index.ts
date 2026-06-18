@@ -49,7 +49,9 @@ export function generateKek(): Buffer {
 export function kekFromBase64(b64: string): Buffer {
   const buf = Buffer.from(b64, 'base64');
   if (buf.length !== KEY_LEN) {
-    throw new CryptoError(`KEK must decode to exactly ${String(KEY_LEN)} bytes, got ${String(buf.length)}`);
+    throw new CryptoError(
+      `KEK must decode to exactly ${String(KEY_LEN)} bytes, got ${String(buf.length)}`,
+    );
   }
   return buf;
 }

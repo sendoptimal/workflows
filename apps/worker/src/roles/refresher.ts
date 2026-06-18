@@ -36,23 +36,45 @@ export interface RefresherRoleHandle {
   close(): Promise<void>;
 }
 
-export async function startRefresherRole(opts: StartRefresherRoleOptions): Promise<RefresherRoleHandle> {
-  const log = opts.log ?? ((m: string): void => { console.warn(m); });
+/**
+ * Shape of the decrypted OAuth2 credential blob. `decryptJson` is generic and
+ * defaults to `unknown`; typing it explicitly here keeps the subsequent field
+ * reads type-safe instead of flowing through an untyped value.
+ */
+interface DecryptedCredential {
+  kind?: string;
+  accessToken?: string;
+  refreshToken?: string | null;
+  expiresAt?: number | null;
+  [key: string]: unknown;
+}
+
+export function startRefresherRole(opts: StartRefresherRoleOptions): Promise<RefresherRoleHandle> {
+  const log =
+    opts.log ??
+    ((m: string): void => {
+      console.warn(m);
+    });
   const intervalMs = opts.intervalMs ?? DEFAULT_INTERVAL_MS;
 
   // NCB_KEK is base64-encoded 32 bytes — must match how the API encrypts.
   const kekBytes = loadKekFromEnv();
   if (!kekBytes) {
     log('[worker:refresher] NCB_KEK not set — skipping token refresh');
-    return { close: () => Promise.resolve() };
+    return Promise.resolve({ close: () => Promise.resolve() });
   }
   const kek = staticKekProvider(kekBytes);
 
   // Build OAuth provider config map from registry
-  const oauthMap = new Map<string, {
-    tokenUrl: string; clientId: string; clientSecret: string;
-    tokenAuthMethod: 'client_secret_post' | 'client_secret_basic';
-  }>();
+  const oauthMap = new Map<
+    string,
+    {
+      tokenUrl: string;
+      clientId: string;
+      clientSecret: string;
+      tokenAuthMethod: 'client_secret_post' | 'client_secret_basic';
+    }
+  >();
   for (const { packKey, provider } of opts.registry.listOAuthProviders()) {
     const slug = packKey.toUpperCase().replace(/[^A-Z0-9]/g, '_');
     const clientId = process.env[`NCB_OAUTH_${slug}__CLIENT_ID`];
@@ -79,7 +101,14 @@ export async function startRefresherRole(opts: StartRefresherRoleOptions): Promi
     // For scale, add an index on a plaintext `expiresAtApprox` column later.
     const rows = await db.connection.findMany({
       where: { authType: 'oauth2', status: 'active' },
-      select: { id: true, orgId: true, projectId: true, packKey: true, credential: true, kekVersion: true },
+      select: {
+        id: true,
+        orgId: true,
+        projectId: true,
+        packKey: true,
+        credential: true,
+        kekVersion: true,
+      },
     });
 
     log(`[worker:refresher] scanning ${String(rows.length)} active oauth2 connection(s)`);
@@ -88,10 +117,7 @@ export async function startRefresherRole(opts: StartRefresherRoleOptions): Promi
 
     for (const row of rows) {
       try {
-        const payload = decryptJson(
-          row.credential as Buffer,
-          kek,
-        ) as Record<string, unknown>;
+        const payload = decryptJson<DecryptedCredential>(row.credential, kek);
 
         if (payload.kind !== 'oauth2') continue;
 
@@ -125,7 +151,9 @@ export async function startRefresherRole(opts: StartRefresherRoleOptions): Promi
             // Always persist in seconds (normalize any legacy ms value).
             expiresAt: result.expiresIn
               ? Math.floor(Date.now() / 1000) + result.expiresIn
-              : rawExpiry && rawExpiry > 1e12 ? Math.floor(rawExpiry / 1000) : rawExpiry,
+              : rawExpiry && rawExpiry > 1e12
+                ? Math.floor(rawExpiry / 1000)
+                : rawExpiry,
           };
 
           const blob = encryptJson(newPayload, kek);
@@ -152,7 +180,9 @@ export async function startRefresherRole(opts: StartRefresherRoleOptions): Promi
             });
           });
           expired += 1;
-          log(`[worker:refresher] connection ${row.id} refresh failed — marked expired: ${String(refreshErr)}`);
+          log(
+            `[worker:refresher] connection ${row.id} refresh failed — marked expired: ${String(refreshErr)}`,
+          );
         }
       } catch (err) {
         log(`[worker:refresher] error processing connection ${row.id}: ${String(err)}`);
@@ -173,10 +203,11 @@ export async function startRefresherRole(opts: StartRefresherRoleOptions): Promi
 
   log(`[worker:refresher] started, interval=${String(intervalMs)}ms`);
 
-  return {
-    close: async () => {
+  return Promise.resolve({
+    close: (): Promise<void> => {
       running = false;
       clearInterval(timer);
+      return Promise.resolve();
     },
-  };
+  });
 }

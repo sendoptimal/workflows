@@ -7,7 +7,7 @@ function makeRes(over: Partial<SafeFetchResponse> = {}): SafeFetchResponse {
     status: 200,
     headers: { 'content-type': 'application/json' },
     text: () => Promise.resolve('{"ok":true}'),
-    json: <T,>() => Promise.resolve({ ok: true } as T),
+    json: <T>() => Promise.resolve({ ok: true } as T),
     bytes: () => Promise.resolve(new Uint8Array()),
     ...over,
   };
@@ -119,19 +119,14 @@ describe('httpRequest', () => {
 describe('httpGet / httpPost convenience wrappers', () => {
   it('httpGet forces method GET', async () => {
     const { fetch, calls } = makeFetch();
-    await httpGet.run(
-      makeCtx(httpGet.inputs.parse({ url: 'https://api.example.com/x' }), fetch),
-    );
+    await httpGet.run(makeCtx(httpGet.inputs.parse({ url: 'https://api.example.com/x' }), fetch));
     expect(calls[0]?.opts?.method).toBe('GET');
   });
 
   it('httpPost forces method POST and stringifies object bodies', async () => {
     const { fetch, calls } = makeFetch();
     await httpPost.run(
-      makeCtx(
-        httpPost.inputs.parse({ url: 'https://api.example.com/x', body: { a: 1 } }),
-        fetch,
-      ),
+      makeCtx(httpPost.inputs.parse({ url: 'https://api.example.com/x', body: { a: 1 } }), fetch),
     );
     expect(calls[0]?.opts?.method).toBe('POST');
     expect(calls[0]?.opts?.body).toBe(JSON.stringify({ a: 1 }));
@@ -144,7 +139,9 @@ describe('input validation', () => {
   });
 
   it('rejects timeoutMs > 300_000', () => {
-    expect(() => httpRequest.inputs.parse({ url: 'https://x.test/', timeoutMs: 400_000 })).toThrow();
+    expect(() =>
+      httpRequest.inputs.parse({ url: 'https://x.test/', timeoutMs: 400_000 }),
+    ).toThrow();
   });
 
   it('vi is loaded (sanity)', () => {

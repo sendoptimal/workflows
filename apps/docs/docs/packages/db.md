@@ -1,6 +1,6 @@
 ---
 sidebar_position: 6
-title: "@ncb/db"
+title: '@ncb/db'
 ---
 
 # @ncb/db
@@ -44,16 +44,16 @@ packages/db/
 
 ## Notable model shapes
 
-| Model | Key fields |
-|---|---|
-| `Trigger` | `id`, `flowId`, `type` (`webhook`/`schedule`/`polling`), `publicId` (webhook credential), `hmacSecret`, `cronExpression`, `timezone`, `pollIntervalSec`, `externalId` (provider-side webhook ID), `externalUri`, `packVersion`, `connectionId`, `dedupePath` |
-| `TriggerSample` | rolling sample buffer; capped at 10 per trigger (oldest evicted) |
-| `TriggerDedupe` | `(triggerId, idempotencyKey)` unique constraint — claim or duplicate |
-| `TriggerCursor` | 1:1 per trigger; stores last cursor value for polling triggers |
-| `FlowVersion` | one row per saved version of a flow |
-| `FlowDeployment` | `@@unique([flowId, env])` — points to a `flowVersionId`; query via `flowId_env` composite |
-| `Run`, `RunStep`, `RunWait`, `RunLog` | live run state |
-| `RunEvent` | append-only event log (the source of truth) |
+| Model                                 | Key fields                                                                                                                                                                                                                                                   |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `Trigger`                             | `id`, `flowId`, `type` (`webhook`/`schedule`/`polling`), `publicId` (webhook credential), `hmacSecret`, `cronExpression`, `timezone`, `pollIntervalSec`, `externalId` (provider-side webhook ID), `externalUri`, `packVersion`, `connectionId`, `dedupePath` |
+| `TriggerSample`                       | rolling sample buffer; capped at 10 per trigger (oldest evicted)                                                                                                                                                                                             |
+| `TriggerDedupe`                       | `(triggerId, idempotencyKey)` unique constraint — claim or duplicate                                                                                                                                                                                         |
+| `TriggerCursor`                       | 1:1 per trigger; stores last cursor value for polling triggers                                                                                                                                                                                               |
+| `FlowVersion`                         | one row per saved version of a flow                                                                                                                                                                                                                          |
+| `FlowDeployment`                      | `@@unique([flowId, env])` — points to a `flowVersionId`; query via `flowId_env` composite                                                                                                                                                                    |
+| `Run`, `RunStep`, `RunWait`, `RunLog` | live run state                                                                                                                                                                                                                                               |
+| `RunEvent`                            | append-only event log (the source of truth)                                                                                                                                                                                                                  |
 
 ## Tenant access pattern
 

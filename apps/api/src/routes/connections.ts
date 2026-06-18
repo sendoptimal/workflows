@@ -22,10 +22,7 @@ import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 import { enterTenant, getPrismaClient, withTenantTx } from '@ncb/db';
 import { requirePermission } from '../lib/require-permission.js';
-import {
-  upsertConnection,
-  type CredentialPayload,
-} from '../services/connections.js';
+import { upsertConnection, type CredentialPayload } from '../services/connections.js';
 
 const ListQuerySchema = z.object({
   projectId: z.string().uuid(),
@@ -55,196 +52,178 @@ const PackQuerySchema = z.object({
 });
 
 export const connectionsRoutes: FastifyPluginAsync = (app) => {
-  app.get(
-    '/api/connections',
-    { schema: { querystring: ListQuerySchema } },
-    async (req) => {
-      const session = req.requireSession();
-      const q = req.query as z.infer<typeof ListQuerySchema>;
-      await requirePermission({
-        userId: session.user.id,
+  app.get('/api/connections', { schema: { querystring: ListQuerySchema } }, async (req) => {
+    const session = req.requireSession();
+    const q = req.query as z.infer<typeof ListQuerySchema>;
+    await requirePermission({
+      userId: session.user.id,
+      projectId: q.projectId,
+      minRole: 'viewer',
+    });
+    const activeOrgId =
+      (session.session as { activeOrganizationId?: string | null }).activeOrganizationId ?? null;
+    if (!activeOrgId) {
+      return { connections: [] };
+    }
+    enterTenant({ orgId: activeOrgId, projectId: q.projectId, userId: session.user.id });
+    const prisma = getPrismaClient();
+    const rows = await prisma.connection.findMany({
+      where: {
+        orgId: activeOrgId,
         projectId: q.projectId,
-        minRole: 'viewer',
-      });
-      const activeOrgId =
-        (session.session as { activeOrganizationId?: string | null }).activeOrganizationId ?? null;
-      if (!activeOrgId) {
-        return { connections: [] };
-      }
-      enterTenant({ orgId: activeOrgId, projectId: q.projectId, userId: session.user.id });
-      const prisma = getPrismaClient();
-      const rows = await prisma.connection.findMany({
-        where: {
-          orgId: activeOrgId,
-          projectId: q.projectId,
-          env: q.env,
-          ...(q.packKey ? { packKey: q.packKey } : {}),
-        },
-        select: {
-          id: true,
-          packKey: true,
-          authType: true,
-          name: true,
-          status: true,
-          metadata: true,
-          createdAt: true,
-          updatedAt: true,
-        },
-        orderBy: { updatedAt: 'desc' },
-      });
-      return { connections: rows };
-    },
-  );
+        env: q.env,
+        ...(q.packKey ? { packKey: q.packKey } : {}),
+      },
+      select: {
+        id: true,
+        packKey: true,
+        authType: true,
+        name: true,
+        status: true,
+        metadata: true,
+        createdAt: true,
+        updatedAt: true,
+      },
+      orderBy: { updatedAt: 'desc' },
+    });
+    return { connections: rows };
+  });
 
-  app.get(
-    '/api/connections/:id',
-    { schema: { params: IdParamsSchema } },
-    async (req, reply) => {
-      const session = req.requireSession();
-      const { id } = req.params as z.infer<typeof IdParamsSchema>;
-      const activeOrgId =
-        (session.session as { activeOrganizationId?: string | null }).activeOrganizationId ?? null;
-      if (!activeOrgId) return reply.notFound('Connection not found');
-      enterTenant({ orgId: activeOrgId, userId: session.user.id });
-      const prisma = getPrismaClient();
-      const row = await prisma.connection.findUnique({
-        where: { id },
-        select: {
-          id: true,
-          projectId: true,
-          env: true,
-          packKey: true,
-          authType: true,
-          name: true,
-          status: true,
-          metadata: true,
-          createdAt: true,
-          updatedAt: true,
-        },
-      });
-      if (!row) return reply.notFound('Connection not found');
-      await requirePermission({
-        userId: session.user.id,
-        projectId: row.projectId,
-        minRole: 'viewer',
-      });
-      return row;
-    },
-  );
+  app.get('/api/connections/:id', { schema: { params: IdParamsSchema } }, async (req, reply) => {
+    const session = req.requireSession();
+    const { id } = req.params as z.infer<typeof IdParamsSchema>;
+    const activeOrgId =
+      (session.session as { activeOrganizationId?: string | null }).activeOrganizationId ?? null;
+    if (!activeOrgId) return reply.notFound('Connection not found');
+    enterTenant({ orgId: activeOrgId, userId: session.user.id });
+    const prisma = getPrismaClient();
+    const row = await prisma.connection.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        projectId: true,
+        env: true,
+        packKey: true,
+        authType: true,
+        name: true,
+        status: true,
+        metadata: true,
+        createdAt: true,
+        updatedAt: true,
+      },
+    });
+    if (!row) return reply.notFound('Connection not found');
+    await requirePermission({
+      userId: session.user.id,
+      projectId: row.projectId,
+      minRole: 'viewer',
+    });
+    return row;
+  });
 
-  app.post(
-    '/api/connections',
-    { schema: { body: CreateBodySchema } },
-    async (req, reply) => {
-      const session = req.requireSession();
-      const body = req.body as z.infer<typeof CreateBodySchema>;
-      await requirePermission({
-        userId: session.user.id,
-        projectId: body.projectId,
-        minRole: 'editor',
-      });
-      const activeOrgId =
-        (session.session as { activeOrganizationId?: string | null }).activeOrganizationId ?? null;
-      if (!activeOrgId) return reply.code(412).send({ error: 'No active organization' });
+  app.post('/api/connections', { schema: { body: CreateBodySchema } }, async (req, reply) => {
+    const session = req.requireSession();
+    const body = req.body as z.infer<typeof CreateBodySchema>;
+    await requirePermission({
+      userId: session.user.id,
+      projectId: body.projectId,
+      minRole: 'editor',
+    });
+    const activeOrgId =
+      (session.session as { activeOrganizationId?: string | null }).activeOrganizationId ?? null;
+    if (!activeOrgId) return reply.code(412).send({ error: 'No active organization' });
 
-      const scheme = app.units.getAuthScheme(body.packKey, body.authSchemeKey);
-      if (!scheme) {
-        return reply.notFound(
-          `Auth scheme "${body.authSchemeKey}" not declared by pack "${body.packKey}"`,
-        );
-      }
-      const parsed = scheme.fields.safeParse(body.fields);
-      if (!parsed.success) {
-        return reply.badRequest(`Invalid fields: ${JSON.stringify(parsed.error.issues)}`);
-      }
-
-      const payload = {
-        kind: scheme.type,
-        fields: parsed.data as Record<string, unknown>,
-      } as CredentialPayload;
-
-      enterTenant({ orgId: activeOrgId, projectId: body.projectId, userId: session.user.id });
-      const result = await withTenantTx((tx) =>
-        upsertConnection(tx, app.oauth.kek, {
-          orgId: activeOrgId,
-          projectId: body.projectId,
-          env: body.env,
-          packKey: body.packKey,
-          authType: scheme.type,
-          name: body.name,
-          createdBy: session.user.id,
-          payload,
-          metadata: { authSchemeKey: scheme.key },
-        }),
+    const scheme = app.units.getAuthScheme(body.packKey, body.authSchemeKey);
+    if (!scheme) {
+      return reply.notFound(
+        `Auth scheme "${body.authSchemeKey}" not declared by pack "${body.packKey}"`,
       );
-      return reply.send({ id: result.id, version: result.version });
-    },
-  );
+    }
+    const parsed = scheme.fields.safeParse(body.fields);
+    if (!parsed.success) {
+      return reply.badRequest(`Invalid fields: ${JSON.stringify(parsed.error.issues)}`);
+    }
 
-  app.delete(
-    '/api/connections/:id',
-    { schema: { params: IdParamsSchema } },
-    async (req, reply) => {
-      const session = req.requireSession();
-      const { id } = req.params as z.infer<typeof IdParamsSchema>;
-      const activeOrgId =
-        (session.session as { activeOrganizationId?: string | null }).activeOrganizationId ?? null;
-      if (!activeOrgId) return reply.notFound('Connection not found');
-      enterTenant({ orgId: activeOrgId, userId: session.user.id });
-      const prisma = getPrismaClient();
-      const row = await prisma.connection.findUnique({
-        where: { id },
-        select: { id: true, projectId: true },
-      });
-      if (!row) return reply.notFound('Connection not found');
-      await requirePermission({
-        userId: session.user.id,
-        projectId: row.projectId,
-        minRole: 'editor',
-      });
-      await withTenantTx((tx) => tx.connection.delete({ where: { id } }));
-      return reply.code(204).send();
-    },
-  );
+    const payload = {
+      kind: scheme.type,
+      fields: parsed.data as Record<string, unknown>,
+    } as CredentialPayload;
+
+    enterTenant({ orgId: activeOrgId, projectId: body.projectId, userId: session.user.id });
+    const result = await withTenantTx((tx) =>
+      upsertConnection(tx, app.oauth.kek, {
+        orgId: activeOrgId,
+        projectId: body.projectId,
+        env: body.env,
+        packKey: body.packKey,
+        authType: scheme.type,
+        name: body.name,
+        createdBy: session.user.id,
+        payload,
+        metadata: { authSchemeKey: scheme.key },
+      }),
+    );
+    return reply.send({ id: result.id, version: result.version });
+  });
+
+  app.delete('/api/connections/:id', { schema: { params: IdParamsSchema } }, async (req, reply) => {
+    const session = req.requireSession();
+    const { id } = req.params as z.infer<typeof IdParamsSchema>;
+    const activeOrgId =
+      (session.session as { activeOrganizationId?: string | null }).activeOrganizationId ?? null;
+    if (!activeOrgId) return reply.notFound('Connection not found');
+    enterTenant({ orgId: activeOrgId, userId: session.user.id });
+    const prisma = getPrismaClient();
+    const row = await prisma.connection.findUnique({
+      where: { id },
+      select: { id: true, projectId: true },
+    });
+    if (!row) return reply.notFound('Connection not found');
+    await requirePermission({
+      userId: session.user.id,
+      projectId: row.projectId,
+      minRole: 'editor',
+    });
+    await withTenantTx((tx) => tx.connection.delete({ where: { id } }));
+    return reply.code(204).send();
+  });
 
   /**
    * PATCH /api/connections/:id — update connection name or status.
    * Used by the frontend to show "Reconnect" which triggers OAuth re-auth
    * and then PATCHes status back to 'active'.
    */
-  app.patch(
-    '/api/connections/:id',
-    { schema: { params: IdParamsSchema } },
-    async (req, reply) => {
-      const session = req.requireSession();
-      const { id } = req.params as z.infer<typeof IdParamsSchema>;
-      const body = z.object({
+  app.patch('/api/connections/:id', { schema: { params: IdParamsSchema } }, async (req, reply) => {
+    const session = req.requireSession();
+    const { id } = req.params as z.infer<typeof IdParamsSchema>;
+    const body = z
+      .object({
         name: z.string().min(1).max(120).optional(),
         status: z.enum(['active', 'expired']).optional(),
-      }).parse(req.body);
-      const activeOrgId =
-        (session.session as { activeOrganizationId?: string | null }).activeOrganizationId ?? null;
-      if (!activeOrgId) return reply.notFound('Connection not found');
-      enterTenant({ orgId: activeOrgId, userId: session.user.id });
-      const prisma = getPrismaClient();
-      const row = await prisma.connection.findUnique({
-        where: { id },
-        select: { id: true, projectId: true },
-      });
-      if (!row) return reply.notFound('Connection not found');
-      await requirePermission({
-        userId: session.user.id,
-        projectId: row.projectId,
-        minRole: 'editor',
-      });
-      const data: Record<string, unknown> = {};
-      if (body.name) data.name = body.name;
-      if (body.status) data.status = body.status;
-      if (Object.keys(data).length === 0) return reply.badRequest('Nothing to update');
-      await withTenantTx((tx) => tx.connection.update({ where: { id }, data }));
-      return { ok: true };
-    },
-  );
+      })
+      .parse(req.body);
+    const activeOrgId =
+      (session.session as { activeOrganizationId?: string | null }).activeOrganizationId ?? null;
+    if (!activeOrgId) return reply.notFound('Connection not found');
+    enterTenant({ orgId: activeOrgId, userId: session.user.id });
+    const prisma = getPrismaClient();
+    const row = await prisma.connection.findUnique({
+      where: { id },
+      select: { id: true, projectId: true },
+    });
+    if (!row) return reply.notFound('Connection not found');
+    await requirePermission({
+      userId: session.user.id,
+      projectId: row.projectId,
+      minRole: 'editor',
+    });
+    const data: Record<string, unknown> = {};
+    if (body.name) data.name = body.name;
+    if (body.status) data.status = body.status;
+    if (Object.keys(data).length === 0) return reply.badRequest('Nothing to update');
+    await withTenantTx((tx) => tx.connection.update({ where: { id }, data }));
+    return { ok: true };
+  });
 
   /**
    * Lists everything the connection-create modal needs to render for a pack:

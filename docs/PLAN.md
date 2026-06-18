@@ -2,15 +2,16 @@
 
 > **This file is the canonical, version-controlled plan.** Keep it in sync when decisions change. The agent's session memory mirrors this file but does not replace it.
 
-A self-hosted, multi-tenant **Zapier alternative — hybrid of Zapier's polished step-by-step UX and Activepieces' open SDK foundation**. Stack: pnpm + Turborepo monorepo, Next.js 16 builder UI, **Fastify** API (zod-typed routes + auto OpenAPI), BullMQ workers, Postgres (RLS) + Valkey (Redis OSS fork) + S3, **Prisma 7** ORM, in-process `isolated-vm` sandbox for executing **units** (our name for pieces). Deploy target: AWS ECS Fargate. MVP ships first-party units only (HTTP, Webhook, Cron, Manual, Branch/Paths, Filter, Loop, Delay, Set/Transform, **Formatter**, LLM) plus a Unit SDK + CLI so new integrations *and* small utility units (string formatters, date math, hashing, regex, etc.) can be added forever without touching the engine. Everything versioned (flows, units, connections, deployments).
+A self-hosted, multi-tenant **Zapier alternative — hybrid of Zapier's polished step-by-step UX and Activepieces' open SDK foundation**. Stack: pnpm + Turborepo monorepo, Next.js 16 builder UI, **Fastify** API (zod-typed routes + auto OpenAPI), BullMQ workers, Postgres (RLS) + Valkey (Redis OSS fork) + S3, **Prisma 7** ORM, in-process `isolated-vm` sandbox for executing **units** (our name for pieces). Deploy target: AWS ECS Fargate. MVP ships first-party units only (HTTP, Webhook, Cron, Manual, Branch/Paths, Filter, Loop, Delay, Set/Transform, **Formatter**, LLM) plus a Unit SDK + CLI so new integrations _and_ small utility units (string formatters, date math, hashing, regex, etc.) can be added forever without touching the engine. Everything versioned (flows, units, connections, deployments).
 
 ---
 
 ## Product DNA (what we take from each)
 
 **From Zapier — the UX layer**
+
 - Dual editing modes: a **linear step-by-step wizard** (Zapier's signature feel — configure step 1, test it, then add step 2) AND a **free-form DAG canvas** (toggle anytime; canvas is the source of truth, the wizard is a guided view over it).
-- **Sample-data-driven data picker**: when a user adds a trigger, they click "Pull samples" → the trigger fires once and we store the last N real payloads. Every downstream field then shows a dropdown of upstream fields *with real sample values inline* — this is what makes mapping feel effortless.
+- **Sample-data-driven data picker**: when a user adds a trigger, they click "Pull samples" → the trigger fires once and we store the last N real payloads. Every downstream field then shows a dropdown of upstream fields _with real sample values inline_ — this is what makes mapping feel effortless.
 - **Formatter unit** (direct equivalent of "Formatter by Zapier"): text, number, date/time, utilities (lookup tables, line items) — one node, dozens of operations selected via a dropdown.
 - **Filter unit** (early-exit, distinct from Branch): "Only continue if…".
 - **Paths**: Zapier-style named multi-branch as a first-class node (one node, N labelled outgoing branches), rendered specially on the canvas.
@@ -20,6 +21,7 @@ A self-hosted, multi-tenant **Zapier alternative — hybrid of Zapier's polished
 - **Replay**: any past run can be replayed with original input or edited input.
 
 **From Activepieces — the platform layer**
+
 - Open, self-hostable, single Docker compose to run locally.
 - Strict Unit SDK with typed inputs/outputs (zod) — anyone can author a unit pack.
 - `isolated-vm` sandbox per step.
@@ -27,6 +29,7 @@ A self-hosted, multi-tenant **Zapier alternative — hybrid of Zapier's polished
 - Visual DAG canvas with React Flow.
 
 **Our own**
+
 - Multi-tenant from day one (org → projects → flows; Postgres RLS).
 - Versioned everything (flow versions immutable, unit version pinned per flow version, Changesets on packages).
 - First-class LLM unit + room for AI agents post-MVP.
@@ -38,7 +41,8 @@ A self-hosted, multi-tenant **Zapier alternative — hybrid of Zapier's polished
 These are non-negotiable design choices that are cheap now and expensive to retrofit. They're what separate an MVP that can evolve from one that needs a rewrite at v2.
 
 **Engine durability & evolvability**
-1. **Event-sourced runs**: every step transition (`started`, `completed`, `failed`, `retried`, `waited`, `resumed`) is appended to a `run_events` table. `run_steps` becomes a *materialized view* over events, not the source of truth. Replay = re-fold events. Worker crash mid-flow = rebuild state from events and restart at the last incomplete step. New analytics later = new fold over the same events with no migration. This is the single most important "don't get stuck" decision.
+
+1. **Event-sourced runs**: every step transition (`started`, `completed`, `failed`, `retried`, `waited`, `resumed`) is appended to a `run_events` table. `run_steps` becomes a _materialized view_ over events, not the source of truth. Replay = re-fold events. Worker crash mid-flow = rebuild state from events and restart at the last incomplete step. New analytics later = new fold over the same events with no migration. This is the single most important "don't get stuck" decision.
 2. **Wait-for-event / suspended runs**: SDK exposes `ctx.waitFor({ eventName, ttl })` and `ctx.sleep(duration)`. The engine persists a `run_waits` row, releases the worker, and resumes when the event arrives or timer fires. Without this, Delay > a few seconds holds a worker; human-approval steps are impossible; webhook callbacks ("wait for Stripe to confirm") need a rewrite later.
 3. **Idempotency keys end-to-end**: trigger ingress → enqueue → step execution. `ctx.idempotencyKey = hash(run_id, step_id, attempt)` is exposed to unit authors so they can pass it to external APIs that support it (Stripe, etc.). Prevents double-charges on retry. Webhook ingress dedupes on `Idempotency-Key` header.
 4. **Step memoization on replay**: replayed runs reuse prior step outputs by default (Temporal-style) — re-executing a successful "Send Slack message" on replay is a bug, not a feature. Per-step `replayMode: 'reuse' | 're-execute'` toggle.
@@ -46,27 +50,11 @@ These are non-negotiable design choices that are cheap now and expensive to retr
 6. **n8n-style multi-version units inside a pack**: a single unit can ship `version: [1, 2, 3]` with version-conditional inputs/outputs and a `defaultVersion`. Flow nodes pin a specific version. This avoids the explosion of "publish a new npm package every time you tweak a unit". Pack-level Changesets handle major breaking releases; intra-pack `version` handles minor evolutions.
 7. **Concurrency keys**: every job carries `concurrencyKey` (e.g. `org:${orgId}`, `org:${orgId}:conn:${connId}`). BullMQ enforces per-key limits so one tenant can't starve others and one rate-limited API isn't hammered. Design now, tune limits later.
 
-**Product evolvability**
-8. **Outbound webhooks** (`webhook_subscriptions` + delivery worker): customers subscribe to `run.succeeded`, `run.failed`, `connection.expired`, `flow.published`. This is the #1 thing B2B customers ask for once they hit prod. Retrofitting it without an event log is painful; with the event log above, it's a thin projection.
-9. **Per-tenant API keys with scopes** (`flow:read`, `run:trigger`, `connection:write`, …): the day we open a public API, this needs to exist. Better Auth's API Keys plugin gives us this for free — installed in MVP, gated off, no UI. Flip when needed. (No external programmatic API in MVP.)
-10. **Environments (test/live) per project**: an `env: 'test'|'live'` column on `connections`, `triggers`, `deployments`, `runs`. Stripe-style. Lets users build against test credentials before going live. Cheap if designed in the schema now; very expensive to retrofit because every existing row needs back-classifying.
-11. **Runtime unit-pack installation** (designed for, deferred for MVP): the unit registry must support "load a pack the admin installed at runtime from npm" — even if MVP only loads packs at boot. As long as the registry is `(packKey, version) -> impl` and the engine doesn't hard-import packs by symbol, post-MVP "install pack from npm without redeploy" is a few hundred lines, not a rewrite. This is the Activepieces `pieces-source: DB` model.
-12. **HTTP unit as universal escape hatch**: must support every auth mode in MVP (basic, bearer, custom header, OAuth2 via broker, AWS Sigv4, custom HMAC signer). This is what lets users unblock themselves on integrations we haven't shipped — turning "we need to wait for the team to build a Foo unit" into "I built it in 5 minutes using HTTP". The single largest lever for "evolve, don't get stuck".
-13. **Webhook signature verification helpers in SDK** (`ctx.verifySignature('hmac-sha256', secret, header)`, `ctx.verifyStripeSignature(...)`). New webhook-triggered integrations become 20-line packs.
-14. **Generated forms only**: every config UI is derived from the unit's zod schema. Zero hand-built React per unit. This is what scales palette + config to 1000 integrations without UI bloat.
-15. **Schema inference for trigger payloads**: when an unknown webhook fires, infer JSON schema from the first N samples and persist it. Makes the data picker work even for arbitrary external services (Zapier does this).
+**Product evolvability** 8. **Outbound webhooks** (`webhook_subscriptions` + delivery worker): customers subscribe to `run.succeeded`, `run.failed`, `connection.expired`, `flow.published`. This is the #1 thing B2B customers ask for once they hit prod. Retrofitting it without an event log is painful; with the event log above, it's a thin projection. 9. **Per-tenant API keys with scopes** (`flow:read`, `run:trigger`, `connection:write`, …): the day we open a public API, this needs to exist. Better Auth's API Keys plugin gives us this for free — installed in MVP, gated off, no UI. Flip when needed. (No external programmatic API in MVP.) 10. **Environments (test/live) per project**: an `env: 'test'|'live'` column on `connections`, `triggers`, `deployments`, `runs`. Stripe-style. Lets users build against test credentials before going live. Cheap if designed in the schema now; very expensive to retrofit because every existing row needs back-classifying. 11. **Runtime unit-pack installation** (designed for, deferred for MVP): the unit registry must support "load a pack the admin installed at runtime from npm" — even if MVP only loads packs at boot. As long as the registry is `(packKey, version) -> impl` and the engine doesn't hard-import packs by symbol, post-MVP "install pack from npm without redeploy" is a few hundred lines, not a rewrite. This is the Activepieces `pieces-source: DB` model. 12. **HTTP unit as universal escape hatch**: must support every auth mode in MVP (basic, bearer, custom header, OAuth2 via broker, AWS Sigv4, custom HMAC signer). This is what lets users unblock themselves on integrations we haven't shipped — turning "we need to wait for the team to build a Foo unit" into "I built it in 5 minutes using HTTP". The single largest lever for "evolve, don't get stuck". 13. **Webhook signature verification helpers in SDK** (`ctx.verifySignature('hmac-sha256', secret, header)`, `ctx.verifyStripeSignature(...)`). New webhook-triggered integrations become 20-line packs. 14. **Generated forms only**: every config UI is derived from the unit's zod schema. Zero hand-built React per unit. This is what scales palette + config to 1000 integrations without UI bloat. 15. **Schema inference for trigger payloads**: when an unknown webhook fires, infer JSON schema from the first N samples and persist it. Makes the data picker work even for arbitrary external services (Zapier does this).
 
-**Operational evolvability**
-16. **Feature flags from day one** (self-hosted Unleash or GrowthBook): every risky change ships dark, gradual rollout, per-org enablement. Without this you can't decouple deploy from release.
-17. **Expand/contract migrations enforced in CI**: never break the live API in one migration. Add column → deploy code that writes both → backfill → deploy code that reads new → drop old. A CI linter blocks destructive migrations not flagged as two-phase. Zero-downtime deploys are impossible without this discipline.
-18. **Graceful worker shutdown**: on SIGTERM, stop pulling new jobs, finish in-flight (or checkpoint to event log + re-enqueue). ECS gives 30s; long steps survive via the event-sourcing above. Without this, every deploy kills user flows mid-run.
-19. **SDK contract tests + breaking-change detector in CI**: the Unit SDK is your most stable public API. Any change runs `@arethetypeswrong/cli` + a custom contract suite that loads every shipped unit version against the new SDK and asserts compatibility. Block SDK majors that would break N-2 unit packs.
+**Operational evolvability** 16. **Feature flags from day one** (self-hosted Unleash or GrowthBook): every risky change ships dark, gradual rollout, per-org enablement. Without this you can't decouple deploy from release. 17. **Expand/contract migrations enforced in CI**: never break the live API in one migration. Add column → deploy code that writes both → backfill → deploy code that reads new → drop old. A CI linter blocks destructive migrations not flagged as two-phase. Zero-downtime deploys are impossible without this discipline. 18. **Graceful worker shutdown**: on SIGTERM, stop pulling new jobs, finish in-flight (or checkpoint to event log + re-enqueue). ECS gives 30s; long steps survive via the event-sourcing above. Without this, every deploy kills user flows mid-run. 19. **SDK contract tests + breaking-change detector in CI**: the Unit SDK is your most stable public API. Any change runs `@arethetypeswrong/cli` + a custom contract suite that loads every shipped unit version against the new SDK and asserts compatibility. Block SDK majors that would break N-2 unit packs.
 
-**Compliance & trust evolvability**
-20. **PII field markers in schemas** (`z.string().describe('PII:email')`): the engine knows which fields are sensitive → audit log redaction is automatic, GDPR export filters PII correctly, SOC2 evidence is cheap. Retrofitting PII classification across 100 units is brutal.
-21. **Per-org `usage_events`** (org, unit, model, tokens_in, tokens_out, cost_estimate, task_count): the LLM unit and any metered unit writes here. Without this, month-2 LLM bills surprise you and you can't bill customers.
-22. **Soft delete + per-org data export/erase endpoints**: GDPR-shaped from day one. `DELETE /orgs/:id` triggers async tombstoning, `GET /orgs/:id/export` produces a zip of flows + runs + audit. Required for any enterprise sale.
-23. **Encryption key rotation strategy**: connection credentials use KMS envelope encryption with a `kek_version` column. Rotating the KEK is a backfill, not a re-encrypt-the-world panic.
+**Compliance & trust evolvability** 20. **PII field markers in schemas** (`z.string().describe('PII:email')`): the engine knows which fields are sensitive → audit log redaction is automatic, GDPR export filters PII correctly, SOC2 evidence is cheap. Retrofitting PII classification across 100 units is brutal. 21. **Per-org `usage_events`** (org, unit, model, tokens_in, tokens_out, cost_estimate, task_count): the LLM unit and any metered unit writes here. Without this, month-2 LLM bills surprise you and you can't bill customers. 22. **Soft delete + per-org data export/erase endpoints**: GDPR-shaped from day one. `DELETE /orgs/:id` triggers async tombstoning, `GET /orgs/:id/export` produces a zip of flows + runs + audit. Required for any enterprise sale. 23. **Encryption key rotation strategy**: connection credentials use KMS envelope encryption with a `kek_version` column. Rotating the KEK is a backfill, not a re-encrypt-the-world panic.
 
 ---
 
@@ -81,6 +69,7 @@ The **LLM unit** is just a normal unit with `prompt`, `model`, `temperature`, `r
 ## Phases
 
 ### Phase 0 — Repo & infra foundation ✅ COMPLETE
+
 1. Init pnpm + Turborepo monorepo with `apps/web`, `apps/api`, `apps/worker`, `packages/{db,auth,sdk,units,units-cli,shared,config,ui}`.
 2. Tooling: TypeScript 6 strict, ESLint 10, Prettier 3, Vitest 4, Changesets (package versioning), Husky + lint-staged, commitlint.
 3. `docker-compose.yml` for local dev: **Postgres 17**, **Valkey 8**, MinIO (S3-compat), **Mailpit** (multi-arch — replaces unmaintained MailHog). Seed script.
@@ -88,6 +77,7 @@ The **LLM unit** is just a normal unit with `prompt`, `model`, `temperature`, `r
 5. Terraform skeleton in `infra/` for AWS: VPC, **RDS Postgres 17**, **ElastiCache Valkey**, S3, ECR, ECS Fargate cluster, ALB, Secrets Manager, CloudWatch logs. (Skeleton only; deploy later.)
 
 ### Phase 1 — Data model & auth (parallel with Phase 0 once repo exists)
+
 1. `packages/db` with **Prisma 7** (against Postgres 17). Schema (NCB domain tables only — Better Auth's tables `user`, `session`, `account`, `verification`, `organization`, `member`, `invitation`, `apiKey` are generated alongside by Better Auth's Prisma adapter and live in the same database):
    - `projects`, `environments` (one `test` + one `live` per project, used as a tag on connections/triggers/deployments/runs). `organizations` and `memberships` come from Better Auth's Organization plugin — we do NOT redeclare them.
    - `flows`, `flow_versions` (immutable JSON graph snapshot, `schemaVersion: int`, `status: draft|published`), `flow_deployments` (which version is live per project/env)
@@ -114,6 +104,7 @@ The **LLM unit** is just a normal unit with `prompt`, `model`, `temperature`, `r
 4. RBAC: roles = `owner | admin | editor | viewer`. Org membership (from Better Auth's Organization plugin) gates org access; **project membership is its own grant table** (`project_members(project_id, user_id, role)`) — a user can be `editor` on Project A and have no row at all for Project B. New projects default to "creator only" until grants are added. Permissions enforced via Fastify route `preHandler` hooks (`requirePermission('flow:publish')`) AND mirrored in RLS as defense-in-depth. RLS key is `(org_id, project_id)` for every project-scoped table; the project tx wraps `SET LOCAL app.current_project` alongside `app.current_org`.
 
 ### Phase 2 — Unit SDK & engine core (the heart — get this right)
+
 1. `packages/sdk` — public package, versioned independently via Changesets:
    - `defineUnit({ key, displayName, category, version: number | number[], defaultVersion?, inputs: zodSchema, outputs: zodSchema, auth?: connectionType, run: async (ctx) => output })` — `version` may be an array (n8n light-versioning pattern) with version-conditional schemas; for major rewrites use a versioned-unit folder (n8n full-versioning pattern) wrapped by `defineVersionedUnit({ versions: { 1: ..., 2: ... }, defaultVersion: 2 })`.
    - `defineTrigger({ key, type: 'webhook'|'schedule'|'manual'|'polling', dedupeKey?, sampleSchema?, ... })`
@@ -150,6 +141,7 @@ The **LLM unit** is just a normal unit with `prompt`, `model`, `temperature`, `r
 7. **OAuth connection broker** (`apps/api/src/modules/oauth`): generic OAuth2 (PKCE + refresh) + OAuth1a flows driven by metadata each unit pack declares (`authorizeUrl`, `tokenUrl`, `scopes`, `clientId` source). One callback endpoint `/oauth/callback/:provider` handles every integration. Tokens refreshed lazily before each step; failures surface as a re-auth prompt in the UI.
 
 ### Phase 3 — API surface (INTERNAL — consumed only by `apps/web`)
+
 1. **Fastify** plugins/routes per domain: `auth` (mounts Better Auth's HTTP handler at `/api/auth/*`), `orgs` (thin layer over Better Auth Organization plugin), `projects`, `environments`, `flows`, `flow-versions`, `connections`, `runs`, `triggers`, `units` (registry/metadata), `audit`, **`webhooks`** (outbound subscriptions + delivery worker), **`exports`** (per-org GDPR-shaped data export/erase), **`hooks`** (the public webhook trigger ingress at `/hooks/:triggerId` — this is the ONE externally-callable surface besides Better Auth's auth routes).
 2. REST + OpenAPI auto-generated via `@fastify/swagger` + `fastify-type-provider-zod` (one zod schema = route validation + response serialisation + OpenAPI doc + TS types — no duplication). The OpenAPI doc is consumed by `apps/web` via codegen (`openapi-typescript` → typed `fetch` client). Not published as a customer SDK in MVP.
 3. Audit hook: every state-changing route writes an `audit_event` in the same transaction as the change (no drift), enforced via a Fastify `onResponse` hook keyed off a route option. Read endpoints excluded by default; opt-in via route config.
@@ -158,6 +150,7 @@ The **LLM unit** is just a normal unit with `prompt`, `model`, `temperature`, `r
 6. **HTTP unit must support every auth scheme** (basic, bearer, custom header, OAuth2 via broker, AWS Sigv4, custom HMAC signer) — primary escape hatch for users to build any integration before we ship a first-party pack.
 
 ### Phase 4 — Web builder (parallel with Phase 3)
+
 1. Next.js 16 (App Router, Turbopack), shadcn/ui, **Tailwind v4**, TanStack Query, Zustand for builder state, **@xyflow/react** (the rebranded React Flow) for the canvas, Monaco editor for the JSONata expression editor.
 2. **Two editing modes over the same flow graph** (canvas is source of truth):
    - **Step-by-step wizard** (Zapier-style default for new users): linear list, each step must be configured + test-run green before the next is added. "Add a step" inserts at end or after a selected node.
@@ -165,7 +158,7 @@ The **LLM unit** is just a normal unit with `prompt`, `model`, `temperature`, `r
 3. **Environment switcher** (test/live) in the project header — flips connections/triggers/deployments context.
 4. **App directory palette**: searchable, categorised ("Popular", "AI", "Communication", "Databases", "Developer Tools", "Utilities"), featured units pinned. Metadata comes from the `/units` registry endpoint, so adding a unit pack auto-populates the palette.
 5. **Generated forms only**: every config UI is auto-derived from the unit's zod schema via a single `<SchemaForm />` component (with conditional-field support keyed off other fields' values). No hand-built React per unit.
-6. **Data picker**: every field with an expression input gets a dropdown rendering the live tree of upstream outputs *with sample values from `trigger_samples` and previous test runs inline*. Picking a field inserts a `{{ steps.x.output.y }}` token. Power users fall through to a Monaco JSONata editor with autocomplete from the same schema source. Inferred schemas (for arbitrary webhooks) work the same way.
+6. **Data picker**: every field with an expression input gets a dropdown rendering the live tree of upstream outputs _with sample values from `trigger_samples` and previous test runs inline_. Picking a field inserts a `{{ steps.x.output.y }}` token. Power users fall through to a Monaco JSONata editor with autocomplete from the same schema source. Inferred schemas (for arbitrary webhooks) work the same way.
 7. **Test panel**: per-step "Test this step" button (Zapier UX) runs only that node against captured sample data and shows the real output, which then feeds the next step's data picker. Full-flow test-run streams step events via SSE (sourced from `run_events`).
 8. **Versioning UI**: draft vs published, diff view, one-click rollback to any prior `flow_version`.
 9. **Run history**: list, filter, drill into per-step inputs/outputs/logs, **Replay** button (replay with original input or edit input first; reuse-outputs vs re-execute toggle), per-run `task_count` shown for future billing transparency. Suspended runs show their `waitFor` state and ETA.
@@ -173,6 +166,7 @@ The **LLM unit** is just a normal unit with `prompt`, `model`, `temperature`, `r
 11. **Org/team settings**: members, roles, audit log viewer, **outbound webhook subscriptions**, **data export/erase** buttons, OAuth client overrides (BYO client credentials per integration). (No API key issuance UI in MVP — API is internal-only.)
 
 ### Phase 5 — Observability, security hardening, deploy
+
 1. OpenTelemetry traces across web → api → worker; metrics to CloudWatch / Prometheus; structured logs (pino) with request_id + run_id + step_id correlation.
 2. **SLO dashboards from day one**: run success %, p95 step latency, queue depth per concurrency-key, outbound webhook delivery p99, OAuth refresh failure rate, web→api p95 latency. Synthetic monitor flow that runs every minute and alerts on failure.
 3. Sentry for errors (web + api + worker).
@@ -186,6 +180,7 @@ The **LLM unit** is just a normal unit with `prompt`, `model`, `temperature`, `r
 11. DB migrations gated by a one-shot ECS task before service deploy (expand-phase migrations only on the pre-deploy task; contract-phase as a separate later task after code has been live N days).
 
 ### Phase 6 — Post-MVP (do not build now, but design must not block)
+
 - Custom-code unit (JS, then Python via separate Python worker pool).
 - Marketplace for community units (loaded as separate npm packages, signed).
 - AI agent unit (tool-use loop inside one node).
@@ -272,6 +267,7 @@ The **LLM unit** is just a normal unit with `prompt`, `model`, `temperature`, `r
 These are not "Phase 5 hardening" — they ship from day one, gated in CI, and tested in `contracts/`. Treat as part of the definition-of-done for any feature.
 
 **Identity & sessions**
+
 - **Email verification mandatory** before the first session can be created (Better Auth enforces).
 - **Passkeys (WebAuthn)** enabled in MVP via Better Auth plugin — passwordless is the recommended path on the sign-up page.
 - **2FA (TOTP)** available for every user; **required for users holding `owner` role** at org level (enforced at session validation).
@@ -280,17 +276,20 @@ These are not "Phase 5 hardening" — they ship from day one, gated in CI, and t
 - **Account recovery**: email-based, time-limited tokens (15 min), one-shot, with full audit trail.
 
 **Tenancy isolation (defense in depth)**
+
 - **Postgres RLS** on every domain table — already locked above.
 - **Fastify `preHandler` hooks** mirror the same permission set in app code (`requirePermission('flow:publish')`).
 - **Contract test `contracts/rls.spec.ts`** runs parametrically across every RLS-protected table on every PR.
 - **No raw Prisma client** outside `TenantPrismaService` — enforced by ESLint custom rule + grep-based CI check.
 
 **Code execution safety**
+
 - **`isolated-vm` per step** with CPU + memory + wall-clock limits; no host module access; SDK `ctx` is the only outbound surface.
 - **No custom code units in MVP** — eliminates the entire untrusted-code threat class until we have container-per-step ready.
 - **Container scanning** (Trivy) on every image build; block-merge on critical CVEs.
 
 **Network safety**
+
 - **SSRF guard** in the HTTP unit + all `ctx.fetch` calls: blocks RFC1918, link-local, loopback, AWS metadata IP (`169.254.169.254`), `.internal` DNS, and CGNAT ranges by default. Allowlist override only via connection config and writes an audit_event.
 - **Outbound DNS resolution pinned** through a hardened resolver to prevent DNS rebinding.
 - **Private subnets only** for ECS/RDS/Valkey; ALB the only public-facing component.
@@ -298,27 +297,32 @@ These are not "Phase 5 hardening" — they ship from day one, gated in CI, and t
 - **TLS 1.3** end-to-end externally; internal AWS service traffic over VPC endpoints (no traversal of public internet).
 
 **Secrets & data at rest**
+
 - **AWS Secrets Manager** for service secrets (DB creds, KMS aliases, Better Auth signing key, OAuth client secrets).
 - **AWS KMS envelope encryption** for user connection credentials, with `kek_version` column for rotation backfill. Documented KEK rotation runbook.
 - **Encryption at rest**: RDS (KMS), ElastiCache Valkey (KMS), S3 buckets (SSE-KMS), EBS volumes (KMS) — all default-on via Terraform.
 - **Backups**: RDS Point-In-Time Recovery enabled (35-day window); automated daily snapshots; tested quarterly via runbook.
 
 **Web safety**
+
 - **CSP**: strict — `default-src 'self'`, no `unsafe-inline`, hashed scripts only. Reported violations go to Sentry.
 - **CSRF tokens** on every state-changing request (Better Auth + `@fastify/csrf-protection`).
 - **All input** validated at the boundary with zod (via `fastify-type-provider-zod` route schemas); never trust client-supplied IDs without RLS scoping.
 - **No secret ever returned** in any API response — enforced by a contract test (`contracts/no-secret-leak.spec.ts`) that scans every OpenAPI response schema for forbidden field names (`password`, `secret`, `accessToken`, `clientSecret`, `apiKey`, `credentials.value`, …).
 
 **PII & audit**
+
 - **PII markers** on unit schemas (`z.string().describe('PII:email')`) — audit log redacts automatically, GDPR export includes the values (org owns its data).
 - **Audit-or-die**: every mutating handler writes an `audit_event` in the same DB tx as the change — see `contracts/audit.spec.ts`.
 - **Append-only audit log**: monthly partitions; UPDATE/DELETE grants revoked at migration time.
 
 **Webhook safety**
+
 - **Inbound trigger URLs** use 256-bit random IDs (unguessable); optional HMAC signature verification (`X-NCB-Signature`) when the user enables it; `Idempotency-Key` dedupe via Valkey.
 - **Outbound webhook deliveries** signed with HMAC-SHA256 over the body using a per-subscription secret; retried with exponential backoff; dead-lettered after N attempts; UI surfaces delivery health.
 
 **Supply chain**
+
 - **Dependency scanning**: GitHub Dependabot + `pnpm audit` in CI; block-merge on high CVEs in production deps.
 - **SAST**: Semgrep ruleset in CI (own rules + p/owasp-top-ten).
 - **Secret scanning**: gitleaks in CI; pre-commit hook for developers.
@@ -327,11 +331,13 @@ These are not "Phase 5 hardening" — they ship from day one, gated in CI, and t
 - **Lockfile-only installs** in CI; `pnpm install --frozen-lockfile`.
 
 **IAM & infra**
+
 - **One IAM task role per ECS service** (web, api, worker) with least-privilege policies — generated from Terraform, reviewed in PR.
 - **No long-lived AWS credentials** anywhere; ECS task roles only.
 - **GitHub Actions ↔ AWS** via OIDC federation, no static keys.
 
 **Operational safety**
+
 - **Expand/contract migrations** enforced by CI linter (already in Phase 5) — no destructive changes deploy in one step.
 - **Graceful worker shutdown** on SIGTERM checkpointing to `run_events` (already in Phase 5).
 - **Feature flags** (Unleash) for every risky change — deploy ≠ release.
@@ -349,54 +355,60 @@ Custom code units, marketplace, billing, **public/customer-facing REST API**, **
 
 Locked-in tool versions (all verified latest at this date):
 
-| Layer | Version |
-|------|---------|
-| Node | ≥22.13 (engines pinned) |
-| pnpm | 10.18 |
-| Turborepo | 2.9 |
-| TypeScript | 6.0 |
-| ESLint | 10 (+ typescript-eslint 8.60 + @eslint/js 10.0.1) |
-| Vitest | 4 (workspace config MUST be `vitest.config.ts` with `test.projects` — `vitest.workspace.ts` no longer auto-loaded) |
-| Prettier | 3.8 · Husky 9 · lint-staged 17 · Changesets 2.31 · commitlint 21 |
-| Next.js | 16.2 (`typedRoutes` is top-level now, not under experimental; engines require Node ^20.19 \|\| ^22.13 \|\| >=24) |
-| React | 19.2 |
-| Tailwind | 4 (stable) + `@tailwindcss/postcss` |
-| Fastify | 5.8 (+ `@fastify/swagger` 9, `@fastify/swagger-ui` 5, `@fastify/cors` 11, `@fastify/helmet` 13, `@fastify/rate-limit` 10, `@fastify/cookie` 11, `@fastify/sensible` 6) |
-| `fastify-type-provider-zod` | 6.1 (requires zod ≥4.1.5) |
-| Pino | 10 (+ pino-pretty 13 in dev) |
-| Prisma | 7.8 — see breaking changes below |
-| Better Auth | 1.6.13 |
-| BullMQ | 5.78 · ioredis 5 |
-| Zod | 4.4 |
-| @xyflow/react | 12 |
-| @tanstack/react-query | 5 |
-| zustand | 5 |
-| tsx | 4.22 |
+| Layer                       | Version                                                                                                                                                                |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Node                        | ≥22.13 (engines pinned)                                                                                                                                                |
+| pnpm                        | 10.18                                                                                                                                                                  |
+| Turborepo                   | 2.9                                                                                                                                                                    |
+| TypeScript                  | 6.0                                                                                                                                                                    |
+| ESLint                      | 10 (+ typescript-eslint 8.60 + @eslint/js 10.0.1)                                                                                                                      |
+| Vitest                      | 4 (workspace config MUST be `vitest.config.ts` with `test.projects` — `vitest.workspace.ts` no longer auto-loaded)                                                     |
+| Prettier                    | 3.8 · Husky 9 · lint-staged 17 · Changesets 2.31 · commitlint 21                                                                                                       |
+| Next.js                     | 16.2 (`typedRoutes` is top-level now, not under experimental; engines require Node ^20.19 \|\| ^22.13 \|\| >=24)                                                       |
+| React                       | 19.2                                                                                                                                                                   |
+| Tailwind                    | 4 (stable) + `@tailwindcss/postcss`                                                                                                                                    |
+| Fastify                     | 5.8 (+ `@fastify/swagger` 9, `@fastify/swagger-ui` 5, `@fastify/cors` 11, `@fastify/helmet` 13, `@fastify/rate-limit` 10, `@fastify/cookie` 11, `@fastify/sensible` 6) |
+| `fastify-type-provider-zod` | 6.1 (requires zod ≥4.1.5)                                                                                                                                              |
+| Pino                        | 10 (+ pino-pretty 13 in dev)                                                                                                                                           |
+| Prisma                      | 7.8 — see breaking changes below                                                                                                                                       |
+| Better Auth                 | 1.6.13                                                                                                                                                                 |
+| BullMQ                      | 5.78 · ioredis 5                                                                                                                                                       |
+| Zod                         | 4.4                                                                                                                                                                    |
+| @xyflow/react               | 12                                                                                                                                                                     |
+| @tanstack/react-query       | 5                                                                                                                                                                      |
+| zustand                     | 5                                                                                                                                                                      |
+| tsx                         | 4.22                                                                                                                                                                   |
 
 **Prisma 7 breaking changes (load-bearing):**
+
 - `url = env(...)` is NO LONGER allowed in `schema.prisma`. The connection URL must live ONLY in `prisma.config.ts` (`datasource.url`) and gets passed to `PrismaClient` at construction via `adapter` or `accelerateUrl`.
 - The new generator is `provider = "prisma-client"` (replaces `prisma-client-js`), `output` is REQUIRED. Generated import path becomes `./generated/client`.
 - Multi-file schemas are stable: `prisma.config.ts` with `schema: 'prisma'`; main `prisma/schema.prisma` holds only generator + datasource; models live in `prisma/models/*.prisma`. Migrations remain in `prisma/migrations`.
 - `prisma.config.ts` should read the URL via `process.env.DATABASE_URL ?? ''` (NOT the `env()` helper) so `prisma validate/generate` work without DATABASE_URL set.
 
 **TypeScript 6 gotchas (encountered):**
+
 - `Error.cause` requires the `override` modifier on subclass properties.
 - `tsconfig.json` for any Node-targeted package needs `"types": ["node"]` to resolve `console`/`process` globals under NodeNext.
 
 **ESLint 10 gotchas:**
+
 - `@eslint/js` is on its own cadence — latest is `10.0.1`, not `10.4.x`.
 - typescript-eslint 8.60 supports TypeScript up to <6.1.
 - Override required for contract stub files: `{ files: ['**/*.{spec,test}.ts'], rules: { '@typescript-eslint/no-empty-function': 'off' } }`.
 
 **Next.js 16 gotchas:**
+
 - `typedRoutes: true` is top-level, not under `experimental`.
 - In a pnpm monorepo, set `turbopack.root` to the monorepo root in `next.config.ts` to silence the multi-lockfile false positive.
 - Tailwind 4 requires the separate `@tailwindcss/postcss` plugin in `postcss.config.mjs`.
 
 **pnpm gotchas:**
+
 - Root `package.json` needs `pnpm.peerDependencyRules.ignoreMissing` listing Better Auth's optional peers (vue, svelte, solid-js, mysql2, pg, mongodb, drizzle-{orm,kit}, better-sqlite3, @lynx-js/react, @tanstack/{react,solid}-start, @fastify/static, babel-plugin-react-compiler, @opentelemetry/api, @playwright/test, sass) to suppress install noise.
 
 **Docker compose for local dev (Apple Silicon-aware):**
+
 - All four images (postgres:17-alpine, valkey/valkey:8-alpine, minio/minio, **axllent/mailpit**) are multi-arch — Docker Desktop pulls `linux/arm64` automatically on M-series Macs.
 - MailHog was swapped for **Mailpit** because mailhog/mailhog is unmaintained and ships amd64-only (would run under QEMU emulation on Apple Silicon).
 
@@ -405,15 +417,15 @@ Locked-in tool versions (all verified latest at this date):
 
 **Phase 0 verification matrix (all green at lock time):**
 
-| Command | Result |
-|---|---|
-| `pnpm install` | clean |
-| `pnpm typecheck` | 19/19 |
-| `pnpm lint` | 19/19, 0 warnings |
-| `pnpm build` | 11/11 (web via Turbopack ~3s) |
-| `pnpm test:contracts` | 16 files / 32 tests skipped (expected — all stubs) |
-| `npx prisma validate` + `format` | ✓ "schemas at prisma are valid" |
-| `docker compose up -d` | deferred (verify locally before Phase 1) |
+| Command                          | Result                                             |
+| -------------------------------- | -------------------------------------------------- |
+| `pnpm install`                   | clean                                              |
+| `pnpm typecheck`                 | 19/19                                              |
+| `pnpm lint`                      | 19/19, 0 warnings                                  |
+| `pnpm build`                     | 11/11 (web via Turbopack ~3s)                      |
+| `pnpm test:contracts`            | 16 files / 32 tests skipped (expected — all stubs) |
+| `npx prisma validate` + `format` | ✓ "schemas at prisma are valid"                    |
+| `docker compose up -d`           | deferred (verify locally before Phase 1)           |
 
 ---
 

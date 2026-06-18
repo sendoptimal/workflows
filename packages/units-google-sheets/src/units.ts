@@ -168,12 +168,10 @@ export const sheetsGetValues = defineUnit({
     spreadsheetId: z
       .string()
       .meta({ title: 'Spreadsheet', description: 'Select your Google Sheet' }),
-    range: z
-      .string()
-      .meta({
-        title: 'Sheet / Range',
-        description: 'Select a sheet tab, or type a range like Sheet1!A1:D10',
-      }),
+    range: z.string().meta({
+      title: 'Sheet / Range',
+      description: 'Select a sheet tab, or type a range like Sheet1!A1:D10',
+    }),
     majorDimension: z
       .enum(['ROWS', 'COLUMNS'])
       .default('ROWS')
@@ -273,13 +271,10 @@ export const sheetsGetManyRows = defineUnit({
   inputs: z.object({
     spreadsheetId: z.string().meta({ title: 'Spreadsheet' }),
     sheetName: z.string().meta({ title: 'Sheet Tab' }),
-    hasHeaderRow: z
-      .boolean()
-      .default(true)
-      .meta({
-        title: 'First Row is Header',
-        description: 'Use column headers as field names in the output',
-      }),
+    hasHeaderRow: z.boolean().default(true).meta({
+      title: 'First Row is Header',
+      description: 'Use column headers as field names in the output',
+    }),
     maxRows: z
       .number()
       .int()
@@ -580,14 +575,10 @@ export const sheetsUpdateRow = defineUnit({
   inputs: z.object({
     spreadsheetId: z.string().meta({ title: 'Spreadsheet' }),
     sheetName: z.string().meta({ title: 'Sheet Tab' }),
-    rowNumber: z
-      .number()
-      .int()
-      .min(1)
-      .meta({
-        title: 'Row Number',
-        description: 'Which row to update (1 = header, 2 = first data row)',
-      }),
+    rowNumber: z.number().int().min(1).meta({
+      title: 'Row Number',
+      description: 'Which row to update (1 = header, 2 = first data row)',
+    }),
     values: z
       .array(z.union([z.string(), z.number(), z.boolean(), z.null()]))
       .meta({ title: 'Row Values', description: 'New cell values left to right' }),
@@ -630,14 +621,10 @@ export const sheetsDeleteRows = defineUnit({
       .int()
       .min(1)
       .meta({ title: 'Start Row', description: 'First row to delete (1-based)' }),
-    endRowNumber: z
-      .number()
-      .int()
-      .min(1)
-      .meta({
-        title: 'End Row',
-        description: 'Last row to delete (inclusive). Same as Start Row to delete one row.',
-      }),
+    endRowNumber: z.number().int().min(1).meta({
+      title: 'End Row',
+      description: 'Last row to delete (inclusive). Same as Start Row to delete one row.',
+    }),
   }),
   outputs: z.unknown(),
   loadOptions: { spreadsheetId: loadSpreadsheets, sheetName: loadSheetTabs },
@@ -714,14 +701,10 @@ export const sheetsCreateSpreadsheet = defineUnit({
     title: z
       .string()
       .meta({ title: 'Spreadsheet Title', description: 'Name for the new spreadsheet' }),
-    sheetTitle: z
-      .string()
-      .optional()
-      .default('Sheet1')
-      .meta({
-        title: 'First Sheet Name',
-        description: 'Title of the first tab (defaults to Sheet1)',
-      }),
+    sheetTitle: z.string().optional().default('Sheet1').meta({
+      title: 'First Sheet Name',
+      description: 'Title of the first tab (defaults to Sheet1)',
+    }),
   }),
   outputs: z.unknown(),
   run: async (ctx) => {
@@ -779,13 +762,10 @@ export const sheetsCopyWorksheet = defineUnit({
   inputs: z.object({
     spreadsheetId: z.string().meta({ title: 'Source Spreadsheet' }),
     sheetName: z.string().meta({ title: 'Sheet to Copy' }),
-    destinationSpreadsheetId: z
-      .string()
-      .optional()
-      .meta({
-        title: 'Destination Spreadsheet',
-        description: 'Leave blank to copy within the same spreadsheet',
-      }),
+    destinationSpreadsheetId: z.string().optional().meta({
+      title: 'Destination Spreadsheet',
+      description: 'Leave blank to copy within the same spreadsheet',
+    }),
   }),
   outputs: z.unknown(),
   loadOptions: { spreadsheetId: loadSpreadsheets, sheetName: loadSheetTabs },
@@ -868,24 +848,14 @@ export const sheetsChangeSheetProperties = defineUnit({
   inputs: z.object({
     spreadsheetId: z.string().meta({ title: 'Spreadsheet' }),
     sheetName: z.string().meta({ title: 'Sheet Tab' }),
-    frozenRowCount: z
-      .number()
-      .int()
-      .min(0)
-      .optional()
-      .meta({
-        title: 'Frozen Rows',
-        description: 'Number of rows to freeze at the top (0 to unfreeze)',
-      }),
-    frozenColumnCount: z
-      .number()
-      .int()
-      .min(0)
-      .optional()
-      .meta({
-        title: 'Frozen Columns',
-        description: 'Number of columns to freeze on the left (0 to unfreeze)',
-      }),
+    frozenRowCount: z.number().int().min(0).optional().meta({
+      title: 'Frozen Rows',
+      description: 'Number of rows to freeze at the top (0 to unfreeze)',
+    }),
+    frozenColumnCount: z.number().int().min(0).optional().meta({
+      title: 'Frozen Columns',
+      description: 'Number of columns to freeze on the left (0 to unfreeze)',
+    }),
     hidden: z
       .boolean()
       .optional()
@@ -941,14 +911,10 @@ export const sheetsCreateColumn = defineUnit({
   inputs: z.object({
     spreadsheetId: z.string().meta({ title: 'Spreadsheet' }),
     sheetName: z.string().meta({ title: 'Sheet Tab' }),
-    columnIndex: z
-      .number()
-      .int()
-      .min(0)
-      .meta({
-        title: 'Insert Before Column',
-        description: '0-based column index — 0 inserts before column A, 1 before column B, etc.',
-      }),
+    columnIndex: z.number().int().min(0).meta({
+      title: 'Insert Before Column',
+      description: '0-based column index — 0 inserts before column A, 1 before column B, etc.',
+    }),
   }),
   outputs: z.unknown(),
   loadOptions: { spreadsheetId: loadSpreadsheets, sheetName: loadSheetTabs },
@@ -1021,12 +987,10 @@ export const sheetsCopyRange = defineUnit({
     sourceSheetName: z.string().meta({ title: 'Source Sheet' }),
     sourceRange: z.string().meta({ title: 'Source Range', description: 'A1 notation e.g. A1:D10' }),
     destSheetName: z.string().meta({ title: 'Destination Sheet' }),
-    destStartCell: z
-      .string()
-      .meta({
-        title: 'Destination Start Cell',
-        description: 'Top-left cell to paste into e.g. A1',
-      }),
+    destStartCell: z.string().meta({
+      title: 'Destination Start Cell',
+      description: 'Top-left cell to paste into e.g. A1',
+    }),
     pasteType: z
       .enum(['PASTE_VALUES', 'PASTE_NORMAL', 'PASTE_FORMAT', 'PASTE_NO_BORDERS', 'PASTE_FORMULA'])
       .default('PASTE_VALUES')
@@ -1092,12 +1056,10 @@ export const sheetsSortRange = defineUnit({
   inputs: z.object({
     spreadsheetId: z.string().meta({ title: 'Spreadsheet' }),
     sheetName: z.string().meta({ title: 'Sheet Tab' }),
-    range: z
-      .string()
-      .meta({
-        title: 'Range to Sort',
-        description: 'A1 notation, exclude the header row e.g. A2:D100',
-      }),
+    range: z.string().meta({
+      title: 'Range to Sort',
+      description: 'A1 notation, exclude the header row e.g. A2:D100',
+    }),
     sortColumnIndex: z
       .number()
       .int()
@@ -1248,20 +1210,15 @@ export const sheetsSetDataValidation = defineUnit({
     validationType: z
       .enum(['ONE_OF_LIST', 'ONE_OF_RANGE', 'NUMBER_BETWEEN', 'TEXT_CONTAINS', 'DATE_IS_VALID'])
       .meta({ title: 'Validation Type' }),
-    values: z
-      .array(z.string())
-      .meta({
-        title: 'Values / Conditions',
-        description:
-          'For ONE_OF_LIST: list of allowed values. For NUMBER_BETWEEN: [min, max]. For TEXT_CONTAINS: [substring].',
-      }),
-    strict: z
-      .boolean()
-      .default(true)
-      .meta({
-        title: 'Reject Invalid Input',
-        description: 'true = block invalid values, false = show warning only',
-      }),
+    values: z.array(z.string()).meta({
+      title: 'Values / Conditions',
+      description:
+        'For ONE_OF_LIST: list of allowed values. For NUMBER_BETWEEN: [min, max]. For TEXT_CONTAINS: [substring].',
+    }),
+    strict: z.boolean().default(true).meta({
+      title: 'Reject Invalid Input',
+      description: 'true = block invalid values, false = show warning only',
+    }),
   }),
   outputs: z.unknown(),
   loadOptions: { spreadsheetId: loadSpreadsheets, sheetName: loadSheetTabs },

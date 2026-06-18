@@ -2,17 +2,35 @@ import { defineUnitPack } from '@ncb/sdk';
 import { googleSheetsOAuth } from './auth.js';
 import {
   // Read
-  sheetsGetValues, sheetsGetSpreadsheet, sheetsGetRowById,
-  sheetsGetManyRows, sheetsLookupRow, sheetsLookupRows, sheetsFindWorksheet,
+  sheetsGetValues,
+  sheetsGetSpreadsheet,
+  sheetsGetRowById,
+  sheetsGetManyRows,
+  sheetsLookupRow,
+  sheetsLookupRows,
+  sheetsFindWorksheet,
   // Row write
-  sheetsCreateRow, sheetsCreateRowAtTop, sheetsCreateMultipleRows,
-  sheetsUpdateRow, sheetsDeleteRows, sheetsClearRows,
+  sheetsCreateRow,
+  sheetsCreateRowAtTop,
+  sheetsCreateMultipleRows,
+  sheetsUpdateRow,
+  sheetsDeleteRows,
+  sheetsClearRows,
   // Sheet management
-  sheetsCreateSpreadsheet, sheetsCreateWorksheet, sheetsCopyWorksheet,
-  sheetsDeleteSheet, sheetsRenameSheet, sheetsChangeSheetProperties, sheetsCreateColumn,
+  sheetsCreateSpreadsheet,
+  sheetsCreateWorksheet,
+  sheetsCopyWorksheet,
+  sheetsDeleteSheet,
+  sheetsRenameSheet,
+  sheetsChangeSheetProperties,
+  sheetsCreateColumn,
   // Range / formatting
-  sheetsAppendRows, sheetsCopyRange, sheetsSortRange,
-  sheetsFormatCellRange, sheetsSetDataValidation, sheetsUpdateValues,
+  sheetsAppendRows,
+  sheetsCopyRange,
+  sheetsSortRange,
+  sheetsFormatCellRange,
+  sheetsSetDataValidation,
+  sheetsUpdateValues,
 } from './units.js';
 import { newSheetRow } from './triggers.js';
 
@@ -24,17 +42,35 @@ const pack = defineUnitPack({
   oauthProviders: [googleSheetsOAuth],
   units: [
     // Read
-    sheetsGetValues, sheetsGetSpreadsheet, sheetsGetRowById,
-    sheetsGetManyRows, sheetsLookupRow, sheetsLookupRows, sheetsFindWorksheet,
+    sheetsGetValues,
+    sheetsGetSpreadsheet,
+    sheetsGetRowById,
+    sheetsGetManyRows,
+    sheetsLookupRow,
+    sheetsLookupRows,
+    sheetsFindWorksheet,
     // Row write
-    sheetsCreateRow, sheetsCreateRowAtTop, sheetsCreateMultipleRows,
-    sheetsUpdateRow, sheetsDeleteRows, sheetsClearRows,
+    sheetsCreateRow,
+    sheetsCreateRowAtTop,
+    sheetsCreateMultipleRows,
+    sheetsUpdateRow,
+    sheetsDeleteRows,
+    sheetsClearRows,
     // Sheet management
-    sheetsCreateSpreadsheet, sheetsCreateWorksheet, sheetsCopyWorksheet,
-    sheetsDeleteSheet, sheetsRenameSheet, sheetsChangeSheetProperties, sheetsCreateColumn,
+    sheetsCreateSpreadsheet,
+    sheetsCreateWorksheet,
+    sheetsCopyWorksheet,
+    sheetsDeleteSheet,
+    sheetsRenameSheet,
+    sheetsChangeSheetProperties,
+    sheetsCreateColumn,
     // Range / formatting
-    sheetsAppendRows, sheetsCopyRange, sheetsSortRange,
-    sheetsFormatCellRange, sheetsSetDataValidation, sheetsUpdateValues,
+    sheetsAppendRows,
+    sheetsCopyRange,
+    sheetsSortRange,
+    sheetsFormatCellRange,
+    sheetsSetDataValidation,
+    sheetsUpdateValues,
   ],
   triggers: [newSheetRow],
 });

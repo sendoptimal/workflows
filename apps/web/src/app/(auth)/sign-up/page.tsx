@@ -100,7 +100,10 @@ export default function SignUpPage() {
         </Button>
         <p className="text-center text-xs text-muted-foreground">
           Already have one?{' '}
-          <Link href="/sign-in" className="font-medium text-primary underline-offset-2 hover:underline">
+          <Link
+            href="/sign-in"
+            className="font-medium text-primary underline-offset-2 hover:underline"
+          >
             Sign in
           </Link>
         </p>

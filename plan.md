@@ -1,14 +1,15 @@
 # Plan: No-Code Workflow Builder (wishflow)
 
-A self-hosted, multi-tenant **Zapier alternative — hybrid of Zapier's polished step-by-step UX and Activepieces' open SDK foundation**. Stack: pnpm + Turborepo monorepo, Next.js builder UI, NestJS API, BullMQ workers, Postgres (RLS) + Redis (ElastiCache) + S3, **Prisma** ORM, in-process `isolated-vm` sandbox for executing **units** (our name for pieces). Deploy target: AWS ECS Fargate. MVP ships first-party units only (HTTP, Webhook, Cron, Manual, Branch/Paths, Filter, Loop, Delay, Set/Transform, **Formatter**, LLM) plus a Unit SDK + CLI so new integrations *and* small utility units (string formatters, date math, hashing, regex, etc.) can be added forever without touching the engine. Everything versioned (flows, units, connections, deployments).
+A self-hosted, multi-tenant **Zapier alternative — hybrid of Zapier's polished step-by-step UX and Activepieces' open SDK foundation**. Stack: pnpm + Turborepo monorepo, Next.js builder UI, NestJS API, BullMQ workers, Postgres (RLS) + Redis (ElastiCache) + S3, **Prisma** ORM, in-process `isolated-vm` sandbox for executing **units** (our name for pieces). Deploy target: AWS ECS Fargate. MVP ships first-party units only (HTTP, Webhook, Cron, Manual, Branch/Paths, Filter, Loop, Delay, Set/Transform, **Formatter**, LLM) plus a Unit SDK + CLI so new integrations _and_ small utility units (string formatters, date math, hashing, regex, etc.) can be added forever without touching the engine. Everything versioned (flows, units, connections, deployments).
 
 ---
 
 ## Product DNA (what we take from each)
 
 **From Zapier — the UX layer**
+
 - Dual editing modes: a **linear step-by-step wizard** (Zapier's signature feel — configure step 1, test it, then add step 2) AND a **free-form DAG canvas** (toggle anytime; canvas is the source of truth, the wizard is a guided view over it).
-- **Sample-data-driven data picker**: when a user adds a trigger, they click "Pull samples" → the trigger fires once and we store the last N real payloads. Every downstream field then shows a dropdown of upstream fields *with real sample values inline* — this is what makes mapping feel effortless.
+- **Sample-data-driven data picker**: when a user adds a trigger, they click "Pull samples" → the trigger fires once and we store the last N real payloads. Every downstream field then shows a dropdown of upstream fields _with real sample values inline_ — this is what makes mapping feel effortless.
 - **Formatter unit** (direct equivalent of "Formatter by Zapier"): text, number, date/time, utilities (lookup tables, line items) — one node, dozens of operations selected via a dropdown.
 - **Filter unit** (early-exit, distinct from Branch): "Only continue if…".
 - **Paths**: Zapier-style named multi-branch as a first-class node (one node, N labelled outgoing branches), rendered specially on the canvas.
@@ -18,6 +19,7 @@ A self-hosted, multi-tenant **Zapier alternative — hybrid of Zapier's polished
 - **Replay**: any past run can be replayed with original input or edited input.
 
 **From Activepieces — the platform layer**
+
 - Open, self-hostable, single Docker compose to run locally.
 - Strict Unit SDK with typed inputs/outputs (zod) — anyone can author a unit pack.
 - `isolated-vm` sandbox per step.
@@ -25,6 +27,7 @@ A self-hosted, multi-tenant **Zapier alternative — hybrid of Zapier's polished
 - Visual DAG canvas with React Flow.
 
 **Our own**
+
 - Multi-tenant from day one (org → projects → flows; Postgres RLS).
 - Versioned everything (flow versions immutable, unit version pinned per flow version, Changesets on packages).
 - First-class LLM unit + room for AI agents post-MVP.
@@ -42,6 +45,7 @@ The **LLM unit** is just a normal unit with `prompt`, `model`, `temperature`, `r
 ## Phases
 
 ### Phase 0 — Repo & infra foundation
+
 1. Init pnpm + Turborepo monorepo with `apps/web`, `apps/api`, `apps/worker`, `packages/{db,sdk,units,units-cli,shared,config,ui}`.
 2. Tooling: TypeScript strict, ESLint, Prettier, Vitest, Changesets (package versioning), Husky + lint-staged, commitlint.
 3. `docker-compose.yml` for local dev: Postgres 16, Redis 7, MinIO (S3-compat), Mailhog. Seed script.
@@ -49,6 +53,7 @@ The **LLM unit** is just a normal unit with `prompt`, `model`, `temperature`, `r
 5. Terraform skeleton in `infra/` for AWS: VPC, RDS Postgres, ElastiCache Redis, S3, ECR, ECS Fargate cluster, ALB, Secrets Manager, CloudWatch logs. (Skeleton only; deploy later.)
 
 ### Phase 1 — Data model & auth (parallel with Phase 0 once repo exists)
+
 1. `packages/db` with **Prisma**. Schema:
    - `organizations`, `projects`, `users`, `memberships(user, org, role)`, `roles`, `permissions`
    - `flows`, `flow_versions` (immutable JSON graph snapshot, `status: draft|published`), `flow_deployments` (which version is live per project/env)
@@ -64,6 +69,7 @@ The **LLM unit** is just a normal unit with `prompt`, `model`, `temperature`, `r
 4. RBAC: roles = `owner | admin | editor | viewer` at org level, optional project-level overrides. Permissions enforced via NestJS guards (`@RequirePermission('flow:publish')`) AND mirrored in RLS as defense-in-depth.
 
 ### Phase 2 — Unit SDK & engine core (the heart — get this right)
+
 1. `packages/sdk` — public package, versioned independently via Changesets:
    - `defineUnit({ key, displayName, category, version, inputs: zodSchema, outputs: zodSchema, auth?: connectionType, run: async (ctx) => output })`
    - `defineTrigger({ key, type: 'webhook'|'schedule'|'manual'|'polling', ... })`
@@ -94,6 +100,7 @@ The **LLM unit** is just a normal unit with `prompt`, `model`, `temperature`, `r
 7. **OAuth connection broker** (`apps/api/src/modules/oauth`): generic OAuth2 (PKCE + refresh) + OAuth1a flows driven by metadata each unit pack declares (`authorizeUrl`, `tokenUrl`, `scopes`, `clientId` source). One callback endpoint `/oauth/callback/:provider` handles every integration. Tokens refreshed lazily before each step; failures surface as a re-auth prompt in the UI.
 
 ### Phase 3 — API surface
+
 1. NestJS modules: `auth`, `orgs`, `projects`, `flows`, `flow-versions`, `connections`, `runs`, `triggers`, `units` (registry/metadata), `audit`.
 2. REST + OpenAPI generated; tRPC optional later for type-safe web↔api. Pick **REST + OpenAPI** for MVP (easier external API, easier customer integrations).
 3. Audit middleware: every state-changing handler writes an `audit_event` in the same transaction as the change (no drift). Read endpoints excluded by default; opt-in via decorator.
@@ -101,12 +108,13 @@ The **LLM unit** is just a normal unit with `prompt`, `model`, `temperature`, `r
 5. Rate limiting per org + per IP via Redis token bucket.
 
 ### Phase 4 — Web builder (parallel with Phase 3)
+
 1. Next.js App Router, shadcn/ui, Tailwind, TanStack Query, Zustand for builder state.
 2. **Two editing modes over the same flow graph** (canvas is source of truth):
    - **Step-by-step wizard** (Zapier-style default for new users): linear list, each step must be configured + test-run green before the next is added. "Add a step" inserts at end or after a selected node.
    - **Canvas mode** (Activepieces / n8n-style): full React Flow DAG, drag from a left palette, freely wire branches. Toggle between modes is one click; switching never loses data.
 3. **App directory palette**: searchable, categorised ("Popular", "AI", "Communication", "Databases", "Developer Tools", "Utilities"), featured units pinned. Metadata comes from the `/units` registry endpoint, so adding a unit pack auto-populates the palette.
-4. **Data picker**: every field with an expression input gets a dropdown rendering the live tree of upstream outputs *with sample values from `trigger_samples` and previous test runs inline*. Picking a field inserts a `{{ steps.x.output.y }}` token. Power users fall through to a Monaco JSONata editor with autocomplete from the same schema source.
+4. **Data picker**: every field with an expression input gets a dropdown rendering the live tree of upstream outputs _with sample values from `trigger_samples` and previous test runs inline_. Picking a field inserts a `{{ steps.x.output.y }}` token. Power users fall through to a Monaco JSONata editor with autocomplete from the same schema source.
 5. **Test panel**: per-step "Test this step" button (Zapier UX) runs only that node against captured sample data and shows the real output, which then feeds the next step's data picker. Full-flow test-run streams step logs via SSE.
 6. **Versioning UI**: draft vs published, diff view, one-click rollback to any prior `flow_version`.
 7. **Run history**: list, filter, drill into per-step inputs/outputs/logs, **Replay** button (replay with original input or edit input first), per-run `task_count` shown for future billing transparency.
@@ -114,6 +122,7 @@ The **LLM unit** is just a normal unit with `prompt`, `model`, `temperature`, `r
 9. **Org/team settings**: members, roles, audit log viewer, API keys, OAuth client overrides (BYO client credentials per integration).
 
 ### Phase 5 — Observability, security hardening, deploy
+
 1. OpenTelemetry traces across web → api → worker; metrics to CloudWatch / Prometheus; structured logs (pino) with request_id + run_id + step_id correlation.
 2. Sentry for errors (web + api + worker).
 3. Secrets: AWS Secrets Manager for service secrets; KMS envelope encryption for user connection credentials (DEK stored encrypted alongside the credential, KEK in KMS).
@@ -122,6 +131,7 @@ The **LLM unit** is just a normal unit with `prompt`, `model`, `temperature`, `r
 6. DB migrations gated by a one-shot ECS task before service deploy.
 
 ### Phase 6 — Post-MVP (do not build now, but design must not block)
+
 - Custom-code unit (JS, then Python via separate Python worker pool).
 - Marketplace for community units (loaded as separate npm packages, signed).
 - AI agent unit (tool-use loop inside one node).

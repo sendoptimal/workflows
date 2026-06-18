@@ -1,6 +1,6 @@
 ---
 sidebar_position: 9
-title: "@ncb/ui"
+title: '@ncb/ui'
 ---
 
 # @ncb/ui
@@ -42,7 +42,7 @@ flowchart LR
 export interface TemplateEditorProps {
   value: string;
   onChange: (next: string) => void;
-  scope: VariableScope;          // built from the flow's upstream nodes
+  scope: VariableScope; // built from the flow's upstream nodes
   placeholder?: string;
 }
 export function TemplateEditor(props: TemplateEditorProps): JSX.Element;
@@ -60,10 +60,10 @@ The Send Email unit can attach a survey; the builder produces this JSON shape:
 export interface SurveyDefinition {
   id: string;
   questions: Array<
-    | { id: string; type: 'short_text';  label: string; required?: boolean }
-    | { id: string; type: 'long_text';   label: string; required?: boolean }
+    | { id: string; type: 'short_text'; label: string; required?: boolean }
+    | { id: string; type: 'long_text'; label: string; required?: boolean }
     | { id: string; type: 'single_choice'; label: string; options: string[] }
-    | { id: string; type: 'rating';      label: string; max: 5 | 10 }
+    | { id: string; type: 'rating'; label: string; max: 5 | 10 }
   >;
 }
 ```

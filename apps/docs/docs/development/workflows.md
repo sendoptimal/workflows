@@ -36,7 +36,7 @@ import { z } from 'zod';
 export const myUnit = defineUnit({
   key: 'my_unit',
   displayName: 'My Unit',
-  category: 'utility',                       // see UNIT_CATEGORIES
+  category: 'utility', // see UNIT_CATEGORIES
   version: 1,
   inputs: z.object({ name: z.string() }),
   outputs: z.object({ greeting: z.string() }),
@@ -184,9 +184,9 @@ psql $DATABASE_URL -c "SELECT seq, type, node_id FROM run_events WHERE run_id='<
 
 ### 5. Common failure modes
 
-| Status | Body | Meaning |
-|---|---|---|
-| 401 | `{ code: 'sig_mismatch' }` | HMAC didn't match — you signed the wrong bytes |
-| 200 | `{ duplicate: true }` | `idempotencyKey` already claimed; this is **success** for retry semantics |
-| 404 | `{ code: 'trigger_not_found' }` | publicId doesn't exist |
-| 422 | `{ code: 'graph_invalid' }` | the flow's live deployment has an invalid graph |
+| Status | Body                            | Meaning                                                                   |
+| ------ | ------------------------------- | ------------------------------------------------------------------------- |
+| 401    | `{ code: 'sig_mismatch' }`      | HMAC didn't match — you signed the wrong bytes                            |
+| 200    | `{ duplicate: true }`           | `idempotencyKey` already claimed; this is **success** for retry semantics |
+| 404    | `{ code: 'trigger_not_found' }` | publicId doesn't exist                                                    |
+| 422    | `{ code: 'graph_invalid' }`     | the flow's live deployment has an invalid graph                           |

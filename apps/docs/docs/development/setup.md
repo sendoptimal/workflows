@@ -26,15 +26,15 @@ Open `http://localhost:3000`.
 
 ## Services
 
-| Service | Port | Purpose |
-|---|---|---|
-| `apps/web` | 3000 | Next.js |
-| `apps/api` | 3001 | Fastify |
-| `apps/docs` | 3100 | Docusaurus (this site) |
-| Postgres | 5432 | DB |
-| Valkey | 6379 | Queue + cache |
-| MinIO | 9000 / 9001 (console) | S3-compatible object storage |
-| Mailhog | 8025 (web UI) | SMTP catcher |
+| Service     | Port                  | Purpose                      |
+| ----------- | --------------------- | ---------------------------- |
+| `apps/web`  | 3000                  | Next.js                      |
+| `apps/api`  | 3001                  | Fastify                      |
+| `apps/docs` | 3100                  | Docusaurus (this site)       |
+| Postgres    | 5432                  | DB                           |
+| Valkey      | 6379                  | Queue + cache                |
+| MinIO       | 9000 / 9001 (console) | S3-compatible object storage |
+| Mailhog     | 8025 (web UI)         | SMTP catcher                 |
 
 ## Environment
 
@@ -83,10 +83,10 @@ curl -s -X POST http://localhost:3001/hooks/$HOOK_ID \
 
 ## Troubleshooting
 
-| Symptom | Likely cause | Fix |
-|---|---|---|
-| `pnpm install` fails on Node 22.12 | engines requires ≥22.13 | `nvm install 22.13 && nvm use 22.13` |
-| API boots but webhook returns 500 | `REDIS_URL` unset and engine plugin couldn't enqueue | `export REDIS_URL=redis://localhost:6379` |
-| Webhook returns 401 | HMAC mismatch (raw body vs JSON re-stringified) | sign over the EXACT bytes you POST |
-| Worker logs `0 pack(s)` | the pack you copied is missing `keywords:["ncb-unit-pack"]` | add it to `package.json`, `pnpm i`, rebuild |
-| Prisma can't connect | docker compose not started | `docker compose ps`, then `up -d` if needed |
+| Symptom                            | Likely cause                                                | Fix                                         |
+| ---------------------------------- | ----------------------------------------------------------- | ------------------------------------------- |
+| `pnpm install` fails on Node 22.12 | engines requires ≥22.13                                     | `nvm install 22.13 && nvm use 22.13`        |
+| API boots but webhook returns 500  | `REDIS_URL` unset and engine plugin couldn't enqueue        | `export REDIS_URL=redis://localhost:6379`   |
+| Webhook returns 401                | HMAC mismatch (raw body vs JSON re-stringified)             | sign over the EXACT bytes you POST          |
+| Worker logs `0 pack(s)`            | the pack you copied is missing `keywords:["ncb-unit-pack"]` | add it to `package.json`, `pnpm i`, rebuild |
+| Prisma can't connect               | docker compose not started                                  | `docker compose ps`, then `up -d` if needed |

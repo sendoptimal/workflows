@@ -109,14 +109,14 @@ flowchart TB
 
 The API's `GET /api/units/:packKey/:packVersion/:unitKey` returns the unit's input schema as JSON Schema with `x-ncb-expression: true` annotations on leaf fields that allow `{{ … }}` interpolation. `SchemaForm` walks the schema and renders the right widget per node:
 
-| JSON Schema | Widget |
-|---|---|
-| `string` | `<Input>` or `<ExpressionInput>` (when `x-ncb-expression`) |
-| `string` + `enum` | `<select>` |
-| `number` / `integer` | numeric `<Input>` |
-| `boolean` | checkbox |
-| `object` | nested group; recurses |
-| `array` / unsupported | raw-JSON textarea fallback |
+| JSON Schema           | Widget                                                     |
+| --------------------- | ---------------------------------------------------------- |
+| `string`              | `<Input>` or `<ExpressionInput>` (when `x-ncb-expression`) |
+| `string` + `enum`     | `<select>`                                                 |
+| `number` / `integer`  | numeric `<Input>`                                          |
+| `boolean`             | checkbox                                                   |
+| `object`              | nested group; recurses                                     |
+| `array` / unsupported | raw-JSON textarea fallback                                 |
 
 Per-path errors are surfaced inline; the form drives local state, parent commits on Save.
 
@@ -126,7 +126,7 @@ Per-path errors are surfaced inline; the form drives local state, parent commits
 // inside SchemaForm, when annotation says expression-aware
 <ExpressionInput
   value={value}
-  scope={upstreamScope}                     // built from previous nodes' outputs
+  scope={upstreamScope} // built from previous nodes' outputs
   onChange={onChange}
 />
 ```
@@ -139,8 +139,8 @@ Calls the single-step endpoint:
 
 ```ts
 const res = await api.post(`/api/flows/${flowId}/nodes/${nodeId}/test-run`, {
-  triggerSample,                         // user-supplied or cached
-  upstreamOutputs,                       // last test outputs from previous steps
+  triggerSample, // user-supplied or cached
+  upstreamOutputs, // last test outputs from previous steps
 });
 // → { outcome, resolvedInput, output?, error?, events }
 ```

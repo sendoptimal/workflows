@@ -30,7 +30,9 @@ export function defineVersionedUnit<C = undefined>(
     }
   }
   if (!keys.includes(def.defaultVersion)) {
-    throw new UnitDefinitionError(`defaultVersion ${String(def.defaultVersion)} not in versions map`);
+    throw new UnitDefinitionError(
+      `defaultVersion ${String(def.defaultVersion)} not in versions map`,
+    );
   }
   return {
     [VERSIONED_UNIT_BRAND]: true,

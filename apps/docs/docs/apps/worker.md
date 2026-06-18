@@ -50,26 +50,29 @@ apps/worker/src/
 The worker is **role-dispatched**. `NCB_WORKER_ROLE` selects which queues this process owns; `REDIS_URL` is **required** (no more silent no-op).
 
 ```ts
-const role = readWorkerRole();              // 'runs' | 'triggers' | 'poller' | 'refresher' | 'all' (default 'all')
+const role = readWorkerRole(); // 'runs' | 'triggers' | 'poller' | 'refresher' | 'all' (default 'all')
 const connection = parseRedisUrl(process.env.REDIS_URL!);
 const { registry } = await bootRegistry();
 
 const handles: ShutdownHandle[] = [];
-if (role === 'runs' || role === 'all')       handles.push(await startRunsRole({ connection, registry }));
-if (role === 'triggers' || role === 'all')   handles.push(await startTriggersRole({ connection }));
-if (role === 'poller' || role === 'all')     handles.push(await startPollerRole({ connection, registry }));
-if (role === 'refresher' || role === 'all')  handles.push(await startRefresherRole({ connection }));
+if (role === 'runs' || role === 'all') handles.push(await startRunsRole({ connection, registry }));
+if (role === 'triggers' || role === 'all') handles.push(await startTriggersRole({ connection }));
+if (role === 'poller' || role === 'all')
+  handles.push(await startPollerRole({ connection, registry }));
+if (role === 'refresher' || role === 'all') handles.push(await startRefresherRole({ connection }));
 
-onSigterm(async () => { for (const h of handles.reverse()) await h.close(); });
+onSigterm(async () => {
+  for (const h of handles.reverse()) await h.close();
+});
 ```
 
 ### Deployment shapes
 
-| Deployment | Roles | Why |
-|---|---|---|
-| Single process | `NCB_WORKER_ROLE=all` (default) | Local dev, tiny installs. |
-| Split fleets | Separate ASGs for `runs`, `triggers`, `poller`, `refresher` | Scale heavy CPU/IO (runs) independently from schedulers and token refresh. |
-| Scheduler-off | `NCB_ENABLE_SCHEDULER=false` on the triggers role | Useful during migrations or CI test runs. |
+| Deployment     | Roles                                                       | Why                                                                        |
+| -------------- | ----------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Single process | `NCB_WORKER_ROLE=all` (default)                             | Local dev, tiny installs.                                                  |
+| Split fleets   | Separate ASGs for `runs`, `triggers`, `poller`, `refresher` | Scale heavy CPU/IO (runs) independently from schedulers and token refresh. |
+| Scheduler-off  | `NCB_ENABLE_SCHEDULER=false` on the triggers role           | Useful during migrations or CI test runs.                                  |
 
 ### REDIS_URL parsing
 
@@ -79,11 +82,11 @@ Graceful shutdown closes handles in reverse registration order (triggers → run
 
 ## Queues
 
-| Queue | Producer | Consumer | Job name |
-|---|---|---|---|
-| `ncb.runs` | API `engine.enqueueRun` and scheduler fires | `mountRunWorker` | `run.execute` |
-| `ncb.triggers` | `syncSchedulers` (`upsertJobScheduler('trigger:<id>')`) | `mountTriggerWorker` | `trigger.fire` |
-| `ncb.polls` | `syncSchedulers` (polling triggers with `every: pollIntervalSec * 1000`) | `mountPollWorker` | `poll.execute` |
+| Queue          | Producer                                                                 | Consumer             | Job name       |
+| -------------- | ------------------------------------------------------------------------ | -------------------- | -------------- |
+| `ncb.runs`     | API `engine.enqueueRun` and scheduler fires                              | `mountRunWorker`     | `run.execute`  |
+| `ncb.triggers` | `syncSchedulers` (`upsertJobScheduler('trigger:<id>')`)                  | `mountTriggerWorker` | `trigger.fire` |
+| `ncb.polls`    | `syncSchedulers` (polling triggers with `every: pollIntervalSec * 1000`) | `mountPollWorker`    | `poll.execute` |
 
 ## Unit pack registry
 

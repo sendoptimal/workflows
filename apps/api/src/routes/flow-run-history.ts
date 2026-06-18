@@ -82,7 +82,13 @@ export const flowRunHistoryRoutes: FastifyPluginAsync = (app) => {
 
       // Also fetch recent RunLog entries for failed runs
       const failedRunIds = runs.filter((r) => r.status === 'failed').map((r) => r.id);
-      let logs: { runId: string; nodeId: string | null; level: string; message: string; emittedAt: Date }[] = [];
+      let logs: {
+        runId: string;
+        nodeId: string | null;
+        level: string;
+        message: string;
+        emittedAt: Date;
+      }[] = [];
       if (failedRunIds.length > 0) {
         logs = await withTenantTx((tx) =>
           tx.runLog.findMany({
@@ -107,9 +113,8 @@ export const flowRunHistoryRoutes: FastifyPluginAsync = (app) => {
         logsByRun.set(log.runId, arr);
       }
 
-      const nextCursor = runs.length === limit
-        ? runs[runs.length - 1]!.createdAt.toISOString()
-        : null;
+      const nextCursor =
+        runs.length === limit ? runs[runs.length - 1]!.createdAt.toISOString() : null;
 
       return reply.send({
         runs: runs.map((r) => ({

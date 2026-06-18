@@ -33,13 +33,10 @@ export const newSheetRow = defineTrigger<z.ZodUnknown, SheetsConnection>({
     sheetName: z
       .string()
       .meta({ title: 'Worksheet', description: 'The tab to watch for new rows.' }),
-    hasHeaderRow: z
-      .boolean()
-      .default(true)
-      .meta({
-        title: 'First row is a header',
-        description: 'Use the first row to name each column.',
-      }),
+    hasHeaderRow: z.boolean().default(true).meta({
+      title: 'First row is a header',
+      description: 'Use the first row to name each column.',
+    }),
   }),
   loadOptions: { spreadsheetId: loadSpreadsheets, sheetName: loadSheetTabs },
   sampleSchema: z.unknown(),

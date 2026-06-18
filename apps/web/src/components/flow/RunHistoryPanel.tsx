@@ -75,9 +75,7 @@ export function RunHistoryPanel({ flowId }: RunHistoryPanelProps) {
 
   if (error) {
     return (
-      <div className="px-4 py-4 text-xs text-destructive">
-        Failed to load runs: {error.message}
-      </div>
+      <div className="px-4 py-4 text-xs text-destructive">Failed to load runs: {error.message}</div>
     );
   }
 
@@ -143,15 +141,13 @@ function RunRow({ run }: { run: RunEntry }) {
         >
           {run.env}
         </span>
-        {run.durationMs != null && (
+        {run.durationMs !== null && (
           <span className="flex items-center gap-1 text-[10px] text-muted-foreground">
             <Clock className="size-2.5" />
             {formatDuration(run.durationMs)}
           </span>
         )}
-        <span className="text-[10px] text-muted-foreground">
-          {formatTime(run.createdAt)}
-        </span>
+        <span className="text-[10px] text-muted-foreground">{formatTime(run.createdAt)}</span>
       </button>
 
       {expanded && (
@@ -198,25 +194,23 @@ function StepRow({ step }: { step: RunStep }) {
         <span className="flex-1 truncate text-[11px] text-foreground">
           {step.packKey}/{step.unitKey}
         </span>
-        {step.durationMs != null && (
-          <span className="text-[10px] text-muted-foreground">{formatDuration(step.durationMs)}</span>
+        {step.durationMs !== null && (
+          <span className="text-[10px] text-muted-foreground">
+            {formatDuration(step.durationMs)}
+          </span>
         )}
         {step.errorCode && (
-          <span className="max-w-35 truncate text-[10px] text-destructive">
-            {step.errorCode}
-          </span>
+          <span className="max-w-35 truncate text-[10px] text-destructive">{step.errorCode}</span>
         )}
       </button>
 
       {showDetail && (
         <div className="ml-6 mt-1 space-y-1.5 rounded border border-border/50 bg-card p-2">
-          {step.errorMessage && (
-            <ErrorBlock label="Error" value={step.errorMessage} />
-          )}
-          {step.input != null && (
+          {step.errorMessage && <ErrorBlock label="Error" value={step.errorMessage} />}
+          {step.input !== null && step.input !== undefined && (
             <JsonBlock label="Input" value={step.input} />
           )}
-          {step.output != null && (
+          {step.output !== null && step.output !== undefined && (
             <JsonBlock label="Output" value={step.output} />
           )}
         </div>

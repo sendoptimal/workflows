@@ -18,7 +18,7 @@ function OAuthComplete() {
   useEffect(() => {
     if (connectionId) {
       try {
-        window.opener?.postMessage(
+        (window.opener as Window | null)?.postMessage(
           { type: 'ncb.oauth.success', connectionId, packKey, name },
           window.location.origin,
         );
@@ -31,7 +31,9 @@ function OAuthComplete() {
 
   return (
     <div className="flex min-h-screen items-center justify-center">
-      <p className="text-sm text-muted-foreground">Connection saved. This window will close automatically.</p>
+      <p className="text-sm text-muted-foreground">
+        Connection saved. This window will close automatically.
+      </p>
     </div>
   );
 }

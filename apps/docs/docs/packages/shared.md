@@ -1,6 +1,6 @@
 ---
 sidebar_position: 8
-title: "@ncb/shared"
+title: '@ncb/shared'
 ---
 
 # @ncb/shared
@@ -38,7 +38,7 @@ If something is needed in **exactly one** package, leave it there. Promote to `@
 ```ts
 // packages/shared/src/errors/base.ts
 export class NcbError extends Error {
-  public override readonly cause?: unknown;     // TS 6 needs override
+  public override readonly cause?: unknown; // TS 6 needs override
   public readonly code: string;
   public readonly retryable: boolean;
   constructor(opts: { code: string; message: string; cause?: unknown; retryable?: boolean }) {
@@ -71,11 +71,11 @@ export class ConnectionExpiredError extends NcbError {
 ```ts
 // packages/shared/src/enums.ts
 export const RunStatus = {
-  Pending:   'pending',
-  Running:   'running',
+  Pending: 'pending',
+  Running: 'running',
   Suspended: 'suspended',
   Completed: 'completed',
-  Failed:    'failed',
+  Failed: 'failed',
   Cancelled: 'cancelled',
 } as const;
 export type RunStatus = (typeof RunStatus)[keyof typeof RunStatus];

@@ -148,7 +148,9 @@ export const projectMembersRoutes: FastifyPluginCallback = (app, _opts, done) =>
       if (!target) return reply.notFound('Member not found');
 
       if (target.role === 'admin' && role !== 'admin') {
-        const adminCount = await prisma.projectMember.count({ where: { projectId, role: 'admin' } });
+        const adminCount = await prisma.projectMember.count({
+          where: { projectId, role: 'admin' },
+        });
         if (adminCount <= 1) {
           return reply.code(409).send({ error: 'Cannot demote the last admin of a project.' });
         }
@@ -179,7 +181,9 @@ export const projectMembersRoutes: FastifyPluginCallback = (app, _opts, done) =>
       if (!target) return reply.notFound('Member not found');
 
       if (target.role === 'admin') {
-        const adminCount = await prisma.projectMember.count({ where: { projectId, role: 'admin' } });
+        const adminCount = await prisma.projectMember.count({
+          where: { projectId, role: 'admin' },
+        });
         if (adminCount <= 1) {
           return reply.code(409).send({ error: 'Cannot remove the last admin of a project.' });
         }

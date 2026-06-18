@@ -13,7 +13,13 @@
     "./eslint": "./eslint.config.mjs",
     "./vitest": "./vitest.config.ts"
   },
-  "files": ["src", "tsconfig.lib.json", "tsconfig.app.json", "eslint.config.mjs", "vitest.config.ts"],
+  "files": [
+    "src",
+    "tsconfig.lib.json",
+    "tsconfig.app.json",
+    "eslint.config.mjs",
+    "vitest.config.ts"
+  ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "lint": "echo 'no source'",

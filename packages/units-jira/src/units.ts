@@ -136,12 +136,10 @@ export const transitionIssue = defineUnit({
   auth: { type: 'oauth2', required: true },
   inputs: z.object({
     issueKey: z.string().meta({ title: 'Issue Key', description: 'e.g. ENG-123.' }),
-    transition: z
-      .string()
-      .meta({
-        title: 'Transition',
-        description: 'Transition id (depends on the issue’s current status).',
-      }),
+    transition: z.string().meta({
+      title: 'Transition',
+      description: 'Transition id (depends on the issue’s current status).',
+    }),
   }),
   outputs: z.object({ ok: z.boolean(), key: z.string() }),
   loadOptions: { transition: loadTransitions },
@@ -326,12 +324,10 @@ export const findIssues = defineUnit({
   version: 1,
   auth: { type: 'oauth2', required: true },
   inputs: z.object({
-    jql: z
-      .string()
-      .meta({
-        title: 'JQL',
-        description: 'e.g. project = ENG AND status = "To Do" ORDER BY created DESC',
-      }),
+    jql: z.string().meta({
+      title: 'JQL',
+      description: 'e.g. project = ENG AND status = "To Do" ORDER BY created DESC',
+    }),
     maxResults: z.number().int().min(1).max(100).default(50).meta({ title: 'Max Results' }),
   }),
   outputs: z.object({

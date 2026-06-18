@@ -1,6 +1,6 @@
 ---
 sidebar_position: 7
-title: "@ncb/auth"
+title: '@ncb/auth'
 ---
 
 # @ncb/auth
@@ -15,11 +15,11 @@ The shared Better Auth instance. Server and client exports live here so the API,
 
 ## Exports
 
-| Path | Purpose |
-|---|---|
-| `@ncb/auth` | `AUTH_PACKAGE_VERSION`, `Auth`, `AuthClient` types (intentionally minimal) |
-| `@ncb/auth/server` | `getAuth()` — server-side Better Auth instance (singleton) |
-| `@ncb/auth/client` | `authClient` — Better Auth React hooks (used by `apps/web`) |
+| Path               | Purpose                                                                    |
+| ------------------ | -------------------------------------------------------------------------- |
+| `@ncb/auth`        | `AUTH_PACKAGE_VERSION`, `Auth`, `AuthClient` types (intentionally minimal) |
+| `@ncb/auth/server` | `getAuth()` — server-side Better Auth instance (singleton)                 |
+| `@ncb/auth/client` | `authClient` — Better Auth React hooks (used by `apps/web`)                |
 
 Internals:
 

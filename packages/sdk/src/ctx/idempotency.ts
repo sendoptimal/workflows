@@ -6,5 +6,7 @@ import { createHash } from 'node:crypto';
  * so retries don't double-charge.
  */
 export function computeIdempotencyKey(runId: string, stepId: string, attempt: number): string {
-  return createHash('sha256').update(`${runId}\u0000${stepId}\u0000${String(attempt)}`).digest('hex');
+  return createHash('sha256')
+    .update(`${runId}\u0000${stepId}\u0000${String(attempt)}`)
+    .digest('hex');
 }

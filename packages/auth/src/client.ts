@@ -5,7 +5,10 @@
  * (organization, passkey, twoFactor) so client method types line up.
  */
 import { createAuthClient } from 'better-auth/react';
-import type { AuthClient as BetterAuthClientInstance, BetterAuthClientOptions } from 'better-auth/client';
+import type {
+  AuthClient as BetterAuthClientInstance,
+  BetterAuthClientOptions,
+} from 'better-auth/client';
 import { organizationClient, twoFactorClient } from 'better-auth/client/plugins';
 import { passkeyClient } from '@better-auth/passkey/client';
 

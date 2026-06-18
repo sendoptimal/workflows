@@ -9,5 +9,9 @@
   },
   "include": ["**/*.ts"],
   "exclude": ["node_modules", "dist"],
-  "references": [{ "path": "../packages/shared" }, { "path": "../packages/sdk" }, { "path": "../packages/engine" }]
+  "references": [
+    { "path": "../packages/shared" },
+    { "path": "../packages/sdk" },
+    { "path": "../packages/engine" }
+  ]
 }

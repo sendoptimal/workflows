@@ -10,10 +10,7 @@ import type { FastifyInstance, FastifyPluginCallback } from 'fastify';
 import fp from 'fastify-plugin';
 import { generateKek, loadKekFromEnv, staticKekProvider, type KekProvider } from '@ncb/crypto';
 import { inMemoryOAuthStateStore, type OAuthStateStore } from './state-store.js';
-import {
-  createOAuth2ProviderRegistry,
-  type OAuth2ProviderRegistry,
-} from './provider-registry.js';
+import { createOAuth2ProviderRegistry, type OAuth2ProviderRegistry } from './provider-registry.js';
 
 export interface OAuthServices {
   readonly providers: OAuth2ProviderRegistry;
@@ -42,7 +39,8 @@ const oauthPluginImpl: FastifyPluginCallback = (app: FastifyInstance, _opts, don
     providers: createOAuth2ProviderRegistry(),
     state: inMemoryOAuthStateStore(),
     kek,
-    callbackBaseUrl: process.env.NCB_PUBLIC_BASE_URL ?? `http://localhost:${String(process.env.API_PORT ?? 4000)}`,
+    callbackBaseUrl:
+      process.env.NCB_PUBLIC_BASE_URL ?? `http://localhost:${String(process.env.API_PORT ?? 4000)}`,
   };
   app.decorate('oauth', services);
   done();

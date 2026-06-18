@@ -25,7 +25,14 @@ export type CredentialPayload =
   | { kind: string; fields: Record<string, unknown> };
 
 export async function loadConnectionCredential(
-  db: { connection: { findUnique: (args: { where: { id: string }; select: { credential: boolean } }) => Promise<{ credential: unknown } | null> } },
+  db: {
+    connection: {
+      findUnique: (args: {
+        where: { id: string };
+        select: { credential: boolean };
+      }) => Promise<{ credential: unknown } | null>;
+    };
+  },
   kek: KekProvider,
   connectionId: string,
 ): Promise<CredentialPayload | null> {

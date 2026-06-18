@@ -43,9 +43,7 @@ const config: Config = {
     colorMode: { defaultMode: 'dark', respectPrefersColorScheme: true },
     navbar: {
       title: 'NCB Docs',
-      items: [
-        { type: 'docSidebar', sidebarId: 'mainSidebar', position: 'left', label: 'Docs' },
-      ],
+      items: [{ type: 'docSidebar', sidebarId: 'mainSidebar', position: 'left', label: 'Docs' }],
     },
     footer: {
       style: 'dark',

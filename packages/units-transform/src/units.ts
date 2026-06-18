@@ -15,8 +15,18 @@ function walkPath(root: unknown, path: string): unknown {
 
 function renderValue(value: unknown): string {
   if (value === undefined || value === null) return '';
-  if (typeof value === 'object') return JSON.stringify(value);
-  return String(value);
+  // Positively narrow to a primitive so String() is type-safe and never yields
+  // '[object Object]'. Everything else (objects) is JSON-encoded as before.
+  if (
+    typeof value === 'string' ||
+    typeof value === 'number' ||
+    typeof value === 'boolean' ||
+    typeof value === 'bigint' ||
+    typeof value === 'symbol'
+  ) {
+    return String(value);
+  }
+  return JSON.stringify(value);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -31,7 +41,7 @@ export const textUppercase = defineUnit({
   version: 1,
   inputs: z.object({ text: z.string().meta({ title: 'Text' }) }),
   outputs: z.object({ result: z.string() }),
-  run: async (ctx) => ({ result: (ctx.inputs as { text: string }).text.toUpperCase() }),
+  run: async (ctx) => ({ result: ctx.inputs.text.toUpperCase() }),
 });
 
 export const textLowercase = defineUnit({
@@ -42,7 +52,7 @@ export const textLowercase = defineUnit({
   version: 1,
   inputs: z.object({ text: z.string().meta({ title: 'Text' }) }),
   outputs: z.object({ result: z.string() }),
-  run: async (ctx) => ({ result: (ctx.inputs as { text: string }).text.toLowerCase() }),
+  run: async (ctx) => ({ result: ctx.inputs.text.toLowerCase() }),
 });
 
 export const textTrim = defineUnit({
@@ -53,7 +63,7 @@ export const textTrim = defineUnit({
   version: 1,
   inputs: z.object({ text: z.string().meta({ title: 'Text' }) }),
   outputs: z.object({ result: z.string() }),
-  run: async (ctx) => ({ result: (ctx.inputs as { text: string }).text.trim() }),
+  run: async (ctx) => ({ result: ctx.inputs.text.trim() }),
 });
 
 export const textLength = defineUnit({
@@ -64,7 +74,7 @@ export const textLength = defineUnit({
   version: 1,
   inputs: z.object({ text: z.string().meta({ title: 'Text' }) }),
   outputs: z.object({ length: z.number().int() }),
-  run: async (ctx) => ({ length: (ctx.inputs as { text: string }).text.length }),
+  run: async (ctx) => ({ length: ctx.inputs.text.length }),
 });
 
 export const textReplace = defineUnit({
@@ -86,12 +96,7 @@ export const textReplace = defineUnit({
   }),
   outputs: z.object({ result: z.string() }),
   run: async (ctx) => {
-    const { text, find, replace, useRegex } = ctx.inputs as {
-      text: string;
-      find: string;
-      replace: string;
-      useRegex: boolean;
-    };
+    const { text, find, replace, useRegex } = ctx.inputs;
     const result = useRegex
       ? text.replace(new RegExp(find, 'g'), replace)
       : text.replaceAll(find, replace);
@@ -114,7 +119,7 @@ export const textSplit = defineUnit({
   }),
   outputs: z.object({ parts: z.array(z.string()), count: z.number().int() }),
   run: async (ctx) => {
-    const { text, delimiter } = ctx.inputs as { text: string; delimiter: string };
+    const { text, delimiter } = ctx.inputs;
     const parts = text
       .split(delimiter === '\\n' ? '\n' : delimiter)
       .map((s) => s.trim())
@@ -135,7 +140,7 @@ export const textJoin = defineUnit({
   }),
   outputs: z.object({ result: z.string() }),
   run: async (ctx) => {
-    const { values, separator } = ctx.inputs as { values: unknown[]; separator: string };
+    const { values, separator } = ctx.inputs;
     return { result: values.map(renderValue).join(separator) };
   },
 });
@@ -160,8 +165,8 @@ export const textExtract = defineUnit({
   }),
   outputs: z.object({ match: z.string().nullable(), found: z.boolean() }),
   run: async (ctx) => {
-    const { text, pattern, group } = ctx.inputs as { text: string; pattern: string; group: number };
-    const m = text.match(new RegExp(pattern));
+    const { text, pattern, group } = ctx.inputs;
+    const m = new RegExp(pattern).exec(text);
     const match = m ? (m[group] ?? null) : null;
     return { match, found: match !== null };
   },
@@ -176,9 +181,7 @@ export const textCapitalize = defineUnit({
   inputs: z.object({ text: z.string().meta({ title: 'Text' }) }),
   outputs: z.object({ result: z.string() }),
   run: async (ctx) => ({
-    result: (ctx.inputs as { text: string }).text
-      .toLowerCase()
-      .replace(/\b\w/g, (c) => c.toUpperCase()),
+    result: ctx.inputs.text.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase()),
   }),
 });
 
@@ -199,7 +202,7 @@ export const emailDomain = defineUnit({
     provider: z.string().describe('Normalized provider name, e.g. "gmail"'),
   }),
   run: async (ctx) => {
-    const { email } = ctx.inputs as { email: string };
+    const { email } = ctx.inputs;
     const domain = email.split('@')[1]?.toLowerCase() ?? '';
     const FREE_DOMAINS = new Set([
       'gmail.com',
@@ -239,7 +242,7 @@ export const numberAdd = defineUnit({
   }),
   outputs: z.object({ result: z.number() }),
   run: async (ctx) => {
-    const { a, b } = ctx.inputs as { a: number; b: number };
+    const { a, b } = ctx.inputs;
     return { result: a + b };
   },
 });
@@ -268,19 +271,7 @@ export const numberFormat = defineUnit({
   }),
   outputs: z.object({ result: z.string() }),
   run: async (ctx) => {
-    const {
-      number: n,
-      decimals,
-      style,
-      currency,
-      locale,
-    } = ctx.inputs as {
-      number: number;
-      decimals: number;
-      style: 'decimal' | 'currency' | 'percent';
-      currency: string;
-      locale: string;
-    };
+    const { number: n, decimals, style, currency, locale } = ctx.inputs;
     const result = new Intl.NumberFormat(locale, {
       style,
       currency: style === 'currency' ? currency : undefined,
@@ -304,15 +295,7 @@ export const numberRound = defineUnit({
   }),
   outputs: z.object({ result: z.number() }),
   run: async (ctx) => {
-    const {
-      number: n,
-      decimals,
-      direction,
-    } = ctx.inputs as {
-      number: number;
-      decimals: number;
-      direction: 'nearest' | 'up' | 'down';
-    };
+    const { number: n, decimals, direction } = ctx.inputs;
     const factor = Math.pow(10, decimals);
     let result: number;
     if (direction === 'up') result = Math.ceil(n * factor) / factor;
@@ -425,23 +408,16 @@ export const numberMath = defineUnit({
       description:
         'The numbers to operate on — one per row (commas inside a row are also split). Leave empty if you only use the two fields below.',
     }),
-    a: z
-      .unknown()
-      .optional()
-      .meta({
-        title: 'First number',
-        description: 'Optional. A single number placed before the list (e.g. 10 in 10 − 3).',
-      }),
-    b: z
-      .unknown()
-      .optional()
-      .meta({
-        title: 'Second number',
-        description: 'Optional. A single number placed after the list (e.g. 3 in 10 − 3).',
-      }),
+    a: z.unknown().optional().meta({
+      title: 'First number',
+      description: 'Optional. A single number placed before the list (e.g. 10 in 10 − 3).',
+    }),
+    b: z.unknown().optional().meta({
+      title: 'Second number',
+      description: 'Optional. A single number placed after the list (e.g. 3 in 10 − 3).',
+    }),
   }),
   outputs: z.object({ result: z.number() }),
-  // eslint-disable-next-line @typescript-eslint/require-await
   run: async (ctx) => {
     const { operation, values, a, b } = ctx.inputs as {
       operation: string;
@@ -508,7 +484,6 @@ export const numberRandom = defineUnit({
     decimals: z.number().int().min(0).max(10).default(0).meta({ title: 'Decimal Places' }),
   }),
   outputs: z.object({ result: z.number() }),
-  // eslint-disable-next-line @typescript-eslint/require-await
   run: async (ctx) => {
     const { min, max, decimals } = ctx.inputs;
     // Tolerate swapped bounds rather than erroring.
@@ -537,7 +512,6 @@ export const numberFormula = defineUnit({
     }),
   }),
   outputs: z.object({ result: z.number() }),
-  // eslint-disable-next-line @typescript-eslint/require-await
   run: async (ctx) => {
     const { formula, variables } = ctx.inputs;
     return { result: evalFormula(formula, variables) };
@@ -718,20 +692,15 @@ export const template = defineUnit({
   category: 'utility',
   version: 1,
   inputs: z.object({
-    template: z
-      .string()
-      .meta({
-        title: 'Template',
-        description: 'Use {{fieldName}} placeholders, e.g. Hello {{name}}!',
-      }),
+    template: z.string().meta({
+      title: 'Template',
+      description: 'Use {{fieldName}} placeholders, e.g. Hello {{name}}!',
+    }),
     values: z.record(z.string(), z.unknown()).default({}).meta({ title: 'Values' }),
   }),
   outputs: z.object({ rendered: z.string() }),
   run: async (ctx) => {
-    const { template: tpl, values } = ctx.inputs as {
-      template: string;
-      values: Record<string, unknown>;
-    };
+    const { template: tpl, values } = ctx.inputs;
     const rendered = tpl.replace(/\{\{\s*([^}]+?)\s*\}\}/g, (_match, expr: string) =>
       renderValue(walkPath(values, expr.trim())),
     );
@@ -754,7 +723,7 @@ export const json = defineUnit({
   }),
   outputs: z.object({ result: z.string() }),
   run: async (ctx) => {
-    const { input, pretty } = ctx.inputs as { input: unknown; pretty: boolean };
+    const { input, pretty } = ctx.inputs;
     return { result: pretty ? JSON.stringify(input, null, 2) : JSON.stringify(input) };
   },
 });
@@ -858,7 +827,6 @@ export const dateAdd = defineUnit({
     direction: z.enum(['add', 'subtract']).default('add').meta({ title: 'Direction' }),
   }),
   outputs: z.object({ result: z.string(), timestamp: z.number() }),
-  // eslint-disable-next-line @typescript-eslint/require-await
   run: async (ctx) => {
     const { date, amount, unit, direction } = ctx.inputs as {
       date: string;
@@ -905,7 +873,6 @@ export const dateCompare = defineUnit({
     diffDays: z.number(),
     absDays: z.number().describe('Absolute whole-day difference'),
   }),
-  // eslint-disable-next-line @typescript-eslint/require-await
   run: async (ctx) => {
     const { date1, date2 } = ctx.inputs;
     const a = parseDate(date1, 'date_compare (date1)');

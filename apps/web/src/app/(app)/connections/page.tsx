@@ -6,11 +6,7 @@ import { Plus, Trash2, RefreshCw, Pencil, Plug } from 'lucide-react';
 import { api } from '../../../lib/api';
 import { cn } from '../../../lib/cn';
 import { useProjects } from '../../../lib/project-context';
-import {
-  connectionLabel,
-  type ConnectionRow,
-  type UnitsCatalog,
-} from '../../../lib/flow-types';
+import { connectionLabel, type ConnectionRow, type UnitsCatalog } from '../../../lib/flow-types';
 import { Card, Skeleton } from '../../../components/ui/Card';
 import { Button } from '../../../components/ui/Button';
 import { Badge } from '../../../components/ui/Badge';
@@ -48,7 +44,11 @@ export default function ConnectionsPage() {
     const m = new Map<string, AppMeta>();
     for (const u of catalog.data?.units ?? []) {
       if (!m.has(u.packKey)) {
-        m.set(u.packKey, { packKey: u.packKey, displayName: u.packDisplayName, iconUrl: u.iconUrl });
+        m.set(u.packKey, {
+          packKey: u.packKey,
+          displayName: u.packDisplayName,
+          iconUrl: u.iconUrl,
+        });
       }
     }
     return m;
@@ -72,7 +72,10 @@ export default function ConnectionsPage() {
 
   const rename = useMutation({
     mutationFn: (vars: { id: string; name: string }) =>
-      api(`/api/connections/${vars.id}`, { method: 'PATCH', body: JSON.stringify({ name: vars.name }) }),
+      api(`/api/connections/${vars.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ name: vars.name }),
+      }),
     onSuccess: async () => {
       success('Connection renamed');
       setRenaming(null);
@@ -111,7 +114,8 @@ export default function ConnectionsPage() {
         <div>
           <h1 className="text-3xl font-semibold tracking-tight">Connections</h1>
           <p className="mt-1.5 text-sm text-muted-foreground">
-            Accounts you’ve connected for <span className="font-medium text-foreground">{current.name}</span>.
+            Accounts you’ve connected for{' '}
+            <span className="font-medium text-foreground">{current.name}</span>.
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -125,7 +129,9 @@ export default function ConnectionsPage() {
                 }}
                 className={cn(
                   'rounded-md px-2.5 py-1 font-medium capitalize transition-colors',
-                  env === e ? 'bg-secondary text-foreground' : 'text-muted-foreground hover:text-foreground',
+                  env === e
+                    ? 'bg-secondary text-foreground'
+                    : 'text-muted-foreground hover:text-foreground',
                 )}
               >
                 {e}
@@ -184,7 +190,11 @@ export default function ConnectionsPage() {
             return (
               <div key={c.id} className="flex items-center gap-3 px-5 py-3.5">
                 {app?.iconUrl ? (
-                  <img src={app.iconUrl} alt="" className="size-10 shrink-0 rounded-xl bg-white object-contain p-1.5 ring-1 ring-border" />
+                  <img
+                    src={app.iconUrl}
+                    alt=""
+                    className="size-10 shrink-0 rounded-xl bg-white object-contain p-1.5 ring-1 ring-border"
+                  />
                 ) : (
                   <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-muted text-xs font-semibold text-muted-foreground">
                     {(app?.displayName ?? c.packKey).slice(0, 2).toUpperCase()}
@@ -221,7 +231,11 @@ export default function ConnectionsPage() {
                       label="Delete"
                       danger
                       onClick={() => {
-                        if (window.confirm(`Delete connection “${c.name}”? Flows using it will stop working.`)) {
+                        if (
+                          window.confirm(
+                            `Delete connection “${c.name}”? Flows using it will stop working.`,
+                          )
+                        ) {
                           remove.mutate(c.id);
                         }
                       }}
@@ -257,7 +271,11 @@ export default function ConnectionsPage() {
                 className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left transition-colors hover:bg-secondary"
               >
                 {a.iconUrl ? (
-                  <img src={a.iconUrl} alt="" className="size-8 shrink-0 rounded-md bg-white object-contain p-1 ring-1 ring-border" />
+                  <img
+                    src={a.iconUrl}
+                    alt=""
+                    className="size-8 shrink-0 rounded-md bg-white object-contain p-1 ring-1 ring-border"
+                  />
                 ) : (
                   <span className="grid size-8 shrink-0 place-items-center rounded-md bg-muted text-[10px] font-semibold text-muted-foreground">
                     {a.displayName.slice(0, 2).toUpperCase()}
@@ -279,7 +297,12 @@ export default function ConnectionsPage() {
         title="Rename connection"
         footer={
           <>
-            <Button variant="secondary" onClick={() => { setRenaming(null); }}>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setRenaming(null);
+              }}
+            >
               Cancel
             </Button>
             <Button
@@ -360,7 +383,9 @@ function IconButton({
       onClick={onClick}
       className={cn(
         'grid size-8 place-items-center rounded-lg text-muted-foreground transition-colors',
-        danger ? 'hover:bg-destructive/10 hover:text-destructive' : 'hover:bg-secondary hover:text-foreground',
+        danger
+          ? 'hover:bg-destructive/10 hover:text-destructive'
+          : 'hover:bg-secondary hover:text-foreground',
       )}
     >
       {children}

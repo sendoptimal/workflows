@@ -45,7 +45,9 @@ export const flowRunRoutes: FastifyPluginAsync = (app) => {
 
       const parsed = FlowGraphSchema.safeParse(dep.graph);
       if (!parsed.success) {
-        return reply.code(500).send({ error: 'Invalid stored graph', detail: parsed.error.message });
+        return reply
+          .code(500)
+          .send({ error: 'Invalid stored graph', detail: parsed.error.message });
       }
 
       const enq = await app.engine.enqueueRun({

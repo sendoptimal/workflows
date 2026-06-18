@@ -38,35 +38,31 @@ export const projectsRoutes: FastifyPluginCallback = (app, _opts, done) => {
     };
   });
 
-  app.post(
-    '/api/projects',
-    { schema: { body: ProjectInput } },
-    async (req) => {
-      const session = req.requireSession();
-      const body = req.body as z.infer<typeof ProjectInput>;
-      const orgId =
-        (session.session as { activeOrganizationId?: string | null }).activeOrganizationId ?? null;
-      if (!orgId) throw app.httpErrors.badRequest('No active organization');
-      enterTenant({ orgId, userId: session.user.id });
+  app.post('/api/projects', { schema: { body: ProjectInput } }, async (req) => {
+    const session = req.requireSession();
+    const body = req.body as z.infer<typeof ProjectInput>;
+    const orgId =
+      (session.session as { activeOrganizationId?: string | null }).activeOrganizationId ?? null;
+    if (!orgId) throw app.httpErrors.badRequest('No active organization');
+    enterTenant({ orgId, userId: session.user.id });
 
-      const project = await withTenantTx(async (tx) => {
-        const p = await tx.project.create({
-          data: { orgId, name: body.name, slug: body.slug },
-          select: { id: true, slug: true, name: true, orgId: true, createdAt: true },
-        });
-        await tx.projectMember.create({
-          data: { projectId: p.id, userId: session.user.id, role: 'admin' },
-        });
-        await tx.environment.createMany({
-          data: [
-            { orgId, projectId: p.id, name: 'test' },
-            { orgId, projectId: p.id, name: 'live' },
-          ],
-        });
-        return p;
+    const project = await withTenantTx(async (tx) => {
+      const p = await tx.project.create({
+        data: { orgId, name: body.name, slug: body.slug },
+        select: { id: true, slug: true, name: true, orgId: true, createdAt: true },
       });
-      return { project };
-    },
-  );
+      await tx.projectMember.create({
+        data: { projectId: p.id, userId: session.user.id, role: 'admin' },
+      });
+      await tx.environment.createMany({
+        data: [
+          { orgId, projectId: p.id, name: 'test' },
+          { orgId, projectId: p.id, name: 'live' },
+        ],
+      });
+      return p;
+    });
+    return { project };
+  });
   done();
 };

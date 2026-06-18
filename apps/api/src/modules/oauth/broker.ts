@@ -146,7 +146,10 @@ async function postToken(
   });
   const text = await res.text();
   if (res.status < 200 || res.status >= 300) {
-    throw new OAuth2Error(`Token endpoint returned ${String(res.status)}: ${text}`, 'OAUTH2_TOKEN_ERROR');
+    throw new OAuth2Error(
+      `Token endpoint returned ${String(res.status)}: ${text}`,
+      'OAUTH2_TOKEN_ERROR',
+    );
   }
   return parseTokenResponse(text);
 }

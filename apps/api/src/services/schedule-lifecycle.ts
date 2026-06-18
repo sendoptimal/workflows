@@ -194,7 +194,7 @@ const FIELDS: FieldSpec[] = [
 /**
  * Validate a standard 5-field cron expression (the shape BullMQ accepts).
  * Returns an error message, or `null` when valid. Supports `*`, lists (`a,b`),
- * ranges (`a-b`), steps (`*​/n`, `a-b/n`, `a/n`), and month/day-of-week names.
+ * ranges (`a-b`), steps (`* /n`, `a-b/n`, `a/n`), and month/day-of-week names.
  */
 export function validateCron(expr: string): string | null {
   const trimmed = expr.trim();

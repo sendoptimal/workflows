@@ -10,10 +10,7 @@
  */
 import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
-import {
-  enterTenant,
-  withTenantTx,
-} from '@ncb/db';
+import { enterTenant, withTenantTx } from '@ncb/db';
 import { buildRunContext } from '@ncb/engine';
 import {
   buildAuthorizeUrl,
@@ -77,7 +74,8 @@ export function createOAuthRoutes(opts: OAuthRouteOpts = {}): FastifyPluginAsync
           return reply.code(412).send({ error: 'No OAuth client configured for pack' });
         }
         const activeOrgId =
-          (session.session as { activeOrganizationId?: string | null }).activeOrganizationId ?? null;
+          (session.session as { activeOrganizationId?: string | null }).activeOrganizationId ??
+          null;
         if (!activeOrgId) return reply.code(412).send({ error: 'No active organization' });
 
         const state = generateState();
@@ -229,4 +227,3 @@ export function createOAuthRoutes(opts: OAuthRouteOpts = {}): FastifyPluginAsync
   };
   return plugin;
 }
-

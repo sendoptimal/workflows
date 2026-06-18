@@ -19,5 +19,7 @@ export function parseWorkerRole(raw: string | undefined): WorkerRole {
   if (v === 'triggers') return 'triggers';
   if (v === 'poller') return 'poller';
   if (v === 'refresher') return 'refresher';
-  throw new Error(`Unknown NCB_WORKER_ROLE "${String(raw)}" (expected runs|triggers|poller|refresher|all)`);
+  throw new Error(
+    `Unknown NCB_WORKER_ROLE "${String(raw)}" (expected runs|triggers|poller|refresher|all)`,
+  );
 }

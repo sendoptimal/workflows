@@ -82,7 +82,10 @@ export async function upsertConnection(
       packKey: input.packKey,
       name: input.name,
     },
-    select: { id: true, versions: { select: { version: true }, orderBy: { version: 'desc' }, take: 1 } },
+    select: {
+      id: true,
+      versions: { select: { version: true }, orderBy: { version: 'desc' }, take: 1 },
+    },
   });
   if (existing) {
     const nextVersion = (existing.versions[0]?.version ?? 0) + 1;

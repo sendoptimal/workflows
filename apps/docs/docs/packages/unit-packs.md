@@ -26,30 +26,30 @@ packages/units-<name>/
 
 ### Core packs (no auth required)
 
-| Package | Pack key | Units | Triggers |
-|---|---|---|---|
-| `@ncb/units-http` | `http` | `httpRequest`, `httpGet`, `httpPost` | `incomingWebhook` (webhook — generic) |
-| `@ncb/units-transform` | `transform` | `template`, `text`, `number`, `json` | — |
-| `@ncb/units-control` | `control` | `filter`, `setVars`, `delay`, `branch`, `router` | — |
+| Package                | Pack key    | Units                                            | Triggers                              |
+| ---------------------- | ----------- | ------------------------------------------------ | ------------------------------------- |
+| `@ncb/units-http`      | `http`      | `httpRequest`, `httpGet`, `httpPost`             | `incomingWebhook` (webhook — generic) |
+| `@ncb/units-transform` | `transform` | `template`, `text`, `number`, `json`             | —                                     |
+| `@ncb/units-control`   | `control`   | `filter`, `setVars`, `delay`, `branch`, `router` | —                                     |
 
 ### Google packs
 
-| Package | Pack key | Units | Triggers | Auth |
-|---|---|---|---|---|
-| `@ncb/units-google-sheets` | `google_sheets` | `sheetsGetValues`, `sheetsAppendRows`, `sheetsUpdateValues`, `sheetsCreateSpreadsheet` | `newSheetRow` (polling) | `googleSheetsOAuth` (OAuth2, PKCE, `spreadsheets` scope) |
-| `@ncb/units-google-forms` | `google_forms` | `formsListResponses`, `formsGetResponse`, `formsGetForm` | `newFormResponse` (webhook) | `googleFormsOAuth` (OAuth2, PKCE) |
+| Package                    | Pack key        | Units                                                                                  | Triggers                    | Auth                                                     |
+| -------------------------- | --------------- | -------------------------------------------------------------------------------------- | --------------------------- | -------------------------------------------------------- |
+| `@ncb/units-google-sheets` | `google_sheets` | `sheetsGetValues`, `sheetsAppendRows`, `sheetsUpdateValues`, `sheetsCreateSpreadsheet` | `newSheetRow` (polling)     | `googleSheetsOAuth` (OAuth2, PKCE, `spreadsheets` scope) |
+| `@ncb/units-google-forms`  | `google_forms`  | `formsListResponses`, `formsGetResponse`, `formsGetForm`                               | `newFormResponse` (webhook) | `googleFormsOAuth` (OAuth2, PKCE)                        |
 
 ### CRM packs
 
-| Package | Pack key | Units | Triggers | Auth |
-|---|---|---|---|---|
-| `@ncb/units-hubspot` | `hubspot` | `createContact`, `getContact`, `listContacts`, `createDeal`, `updateDeal`, `listDeals`, `createCompany` | `contactCreated`, `dealCreated`, `newContact`, `newDeal` (webhook) | `hubspotOAuth` |
-| `@ncb/units-pipedrive` | `pipedrive` | `createDeal`, `updateDeal`, `listDeals`, `createPerson`, `updatePerson`, `createOrganization`, `createActivity` | `dealAdded`, `personAdded`, `newDeal`, `newPerson` (webhook) | `pipedriveOAuth` |
+| Package                | Pack key    | Units                                                                                                           | Triggers                                                           | Auth             |
+| ---------------------- | ----------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ | ---------------- |
+| `@ncb/units-hubspot`   | `hubspot`   | `createContact`, `getContact`, `listContacts`, `createDeal`, `updateDeal`, `listDeals`, `createCompany`         | `contactCreated`, `dealCreated`, `newContact`, `newDeal` (webhook) | `hubspotOAuth`   |
+| `@ncb/units-pipedrive` | `pipedrive` | `createDeal`, `updateDeal`, `listDeals`, `createPerson`, `updatePerson`, `createOrganization`, `createActivity` | `dealAdded`, `personAdded`, `newDeal`, `newPerson` (webhook)       | `pipedriveOAuth` |
 
 ### Scheduling packs
 
-| Package | Pack key | Units | Triggers | Auth |
-|---|---|---|---|---|
+| Package               | Pack key   | Units                                                        | Triggers                                                  | Auth            |
+| --------------------- | ---------- | ------------------------------------------------------------ | --------------------------------------------------------- | --------------- |
 | `@ncb/units-calendly` | `calendly` | `getCurrentUser`, `listEventTypes`, `listEvents`, `getEvent` | `eventScheduled`, `eventCanceled`, `newInvitee` (webhook) | `calendlyOAuth` |
 
 ## How auth works
@@ -63,12 +63,12 @@ Both types are stored in the `Connection` + `ConnectionVersion` models and injec
 
 ## How triggers work
 
-| Type | Lifecycle |
-|---|---|
-| **Webhook** | On deploy: API calls pack's `register()` → provider starts POSTing to `/hooks/:publicId`. On undeploy: `unregister()`. On ingress: `verify()` + HMAC check. |
-| **Polling** | Scheduler fires jobs on `ncb.polls` queue at `pollIntervalSec`. Poller role calls `poll()`, deduplicates via `dedupeKey()`, and enqueues runs for new items. Cursor persisted in `TriggerCursor`. |
-| **Schedule** | Scheduler fires `trigger.fire` at the cron expression. Directly enqueues a run. |
-| **Manual** | User triggers via the builder UI's "Run test" button. |
+| Type         | Lifecycle                                                                                                                                                                                         |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Webhook**  | On deploy: API calls pack's `register()` → provider starts POSTing to `/hooks/:publicId`. On undeploy: `unregister()`. On ingress: `verify()` + HMAC check.                                       |
+| **Polling**  | Scheduler fires jobs on `ncb.polls` queue at `pollIntervalSec`. Poller role calls `poll()`, deduplicates via `dedupeKey()`, and enqueues runs for new items. Cursor persisted in `TriggerCursor`. |
+| **Schedule** | Scheduler fires `trigger.fire` at the cron expression. Directly enqueues a run.                                                                                                                   |
+| **Manual**   | User triggers via the builder UI's "Run test" button.                                                                                                                                             |
 
 ## Example: building a new pack
 

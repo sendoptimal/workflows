@@ -7,13 +7,13 @@ title: Testing
 
 Five layers, ordered from fastest/cheapest to slowest/most expensive.
 
-| Layer | What | Where | Tooling |
-|---|---|---|---|
-| **Unit** | Pure functions, single module | Each package's `src/**/__tests__/` | Vitest |
-| **Contract** | Cross-cutting invariants (RLS, SSRF, idempotency, …) | `contracts/*.spec.ts` | Vitest, **mandatory CI gate** |
-| **Integration** | Two or three modules together (e.g. API + DB) | App-level `__tests__/` | Vitest + Testcontainers (Postgres, Valkey) |
-| **E2E** | Browser drives real stack | TBD | Playwright |
-| **Chaos** | Worker crash, network partitions | TBD | Custom harness |
+| Layer           | What                                                 | Where                              | Tooling                                    |
+| --------------- | ---------------------------------------------------- | ---------------------------------- | ------------------------------------------ |
+| **Unit**        | Pure functions, single module                        | Each package's `src/**/__tests__/` | Vitest                                     |
+| **Contract**    | Cross-cutting invariants (RLS, SSRF, idempotency, …) | `contracts/*.spec.ts`              | Vitest, **mandatory CI gate**              |
+| **Integration** | Two or three modules together (e.g. API + DB)        | App-level `__tests__/`             | Vitest + Testcontainers (Postgres, Valkey) |
+| **E2E**         | Browser drives real stack                            | TBD                                | Playwright                                 |
+| **Chaos**       | Worker crash, network partitions                     | TBD                                | Custom harness                             |
 
 ## Vitest workspace
 
@@ -50,7 +50,7 @@ describe('fold', () => {
   it('counts retries per node', () => {
     const events = [
       { seq: 1, type: 'run.started' },
-      { seq: 2, type: 'step.failed',    nodeId: 'a', attempt: 1 },
+      { seq: 2, type: 'step.failed', nodeId: 'a', attempt: 1 },
       { seq: 3, type: 'step.succeeded', nodeId: 'a', attempt: 2 },
       { seq: 4, type: 'run.completed' },
     ];
@@ -85,7 +85,10 @@ beforeAll(async () => {
   app = await build();
 });
 
-afterAll(async () => { await app.close(); await pg.stop(); });
+afterAll(async () => {
+  await app.close();
+  await pg.stop();
+});
 
 describe('GET /api/projects/:id/me', () => {
   it('returns 401 without a session cookie', async () => {

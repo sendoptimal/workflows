@@ -43,7 +43,7 @@ flowchart TB
   auth --> db
 ```
 
-Hard rule: nothing in `packages/sdk` may import from `engine`, `db`, `api`, or `worker`. The SDK is the stable contract; the engine *injects* concrete implementations of its types at runtime.
+Hard rule: nothing in `packages/sdk` may import from `engine`, `db`, `api`, or `worker`. The SDK is the stable contract; the engine _injects_ concrete implementations of its types at runtime.
 
 ## Workspace tooling
 

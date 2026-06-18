@@ -8,11 +8,15 @@ function makeCtx<I>(inputs: I, over: Partial<RunContext<I>> = {}): RunContext<I>
 
 describe('filter', () => {
   it('eq → true when equal', async () => {
-    expect(await filter.run(makeCtx({ left: 'a', op: 'eq', right: 'a' }))).toEqual({ passed: true });
+    expect(await filter.run(makeCtx({ left: 'a', op: 'eq', right: 'a' }))).toEqual({
+      passed: true,
+    });
   });
 
   it('eq → false when unequal', async () => {
-    expect(await filter.run(makeCtx({ left: 'a', op: 'eq', right: 'b' }))).toEqual({ passed: false });
+    expect(await filter.run(makeCtx({ left: 'a', op: 'eq', right: 'b' }))).toEqual({
+      passed: false,
+    });
   });
 
   it('neq inverts eq', async () => {
@@ -29,7 +33,9 @@ describe('filter', () => {
   });
 
   it('contains for substring', async () => {
-    expect(await filter.run(makeCtx({ left: 'hello world', op: 'contains', right: 'world' }))).toEqual({
+    expect(
+      await filter.run(makeCtx({ left: 'hello world', op: 'contains', right: 'world' })),
+    ).toEqual({
       passed: true,
     });
   });
@@ -71,18 +77,26 @@ describe('delay', () => {
 
 describe('branch', () => {
   it('equals → "true"', async () => {
-    expect(await branch.run(makeCtx({ value: 'hello', operator: 'equals', compareTo: 'hello' }))).toEqual({ result: 'true' });
+    expect(
+      await branch.run(makeCtx({ value: 'hello', operator: 'equals', compareTo: 'hello' })),
+    ).toEqual({ result: 'true' });
   });
 
   it('not equals → "false"', async () => {
-    expect(await branch.run(makeCtx({ value: 'hello', operator: 'equals', compareTo: 'world' }))).toEqual({ result: 'false' });
+    expect(
+      await branch.run(makeCtx({ value: 'hello', operator: 'equals', compareTo: 'world' })),
+    ).toEqual({ result: 'false' });
   });
 
   it('is_empty → "true" for null', async () => {
-    expect(await branch.run(makeCtx({ value: null, operator: 'is_empty' }))).toEqual({ result: 'true' });
+    expect(await branch.run(makeCtx({ value: null, operator: 'is_empty' }))).toEqual({
+      result: 'true',
+    });
   });
 
   it('is_not_empty → "true" for string', async () => {
-    expect(await branch.run(makeCtx({ value: 'hi', operator: 'is_not_empty' }))).toEqual({ result: 'true' });
+    expect(await branch.run(makeCtx({ value: 'hi', operator: 'is_not_empty' }))).toEqual({
+      result: 'true',
+    });
   });
 });

@@ -260,14 +260,20 @@ describe('date_compare', () => {
 
 describe('json', () => {
   it('stringify', async () => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    expect(await (json.run as any)(makeCtx({ input: { a: 1 }, pretty: false }))).toEqual({
+    expect(
+      await (json.run as (c: RunContext<unknown>) => Promise<{ result: string }>)(
+        makeCtx({ input: { a: 1 }, pretty: false }),
+      ),
+    ).toEqual({
       result: '{"a":1}',
     });
   });
   it('pretty', async () => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    expect(await (json.run as any)(makeCtx({ input: { a: 1 }, pretty: true }))).toEqual({
+    expect(
+      await (json.run as (c: RunContext<unknown>) => Promise<{ result: string }>)(
+        makeCtx({ input: { a: 1 }, pretty: true }),
+      ),
+    ).toEqual({
       result: '{\n  "a": 1\n}',
     });
   });

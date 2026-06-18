@@ -294,12 +294,10 @@ export const unitsRoutes: FastifyPluginCallback = (app, _opts, done) => {
         const options = await loader({ connection, fetch, dependsOn: body.dependsOn ?? {} });
         return reply.send({ options });
       } catch (err) {
-        return reply
-          .code(502)
-          .send({
-            error: 'loadOptions failed',
-            detail: err instanceof Error ? err.message : 'unknown',
-          });
+        return reply.code(502).send({
+          error: 'loadOptions failed',
+          detail: err instanceof Error ? err.message : 'unknown',
+        });
       }
     },
   );

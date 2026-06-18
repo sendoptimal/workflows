@@ -52,7 +52,9 @@ export default function SignInPage() {
       >
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Welcome back</h1>
-          <p className="mt-1 text-sm text-muted-foreground">Sign in to your WishupFlow workspace.</p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Sign in to your WishupFlow workspace.
+          </p>
         </div>
         <Input
           label="Email"
@@ -83,7 +85,10 @@ export default function SignInPage() {
         </Button>
         <p className="text-center text-xs text-muted-foreground">
           No account?{' '}
-          <Link href="/sign-up" className="font-medium text-primary underline-offset-2 hover:underline">
+          <Link
+            href="/sign-up"
+            className="font-medium text-primary underline-offset-2 hover:underline"
+          >
             Create one
           </Link>
         </p>

@@ -128,13 +128,10 @@ export const formsCreateForm = defineUnit({
     title: z
       .string()
       .meta({ title: 'Form Title', description: 'Title shown at the top of the form' }),
-    documentTitle: z
-      .string()
-      .optional()
-      .meta({
-        title: 'Drive File Name',
-        description: 'Name in Google Drive — set at creation only; not editable later via API.',
-      }),
+    documentTitle: z.string().optional().meta({
+      title: 'Drive File Name',
+      description: 'Name in Google Drive — set at creation only; not editable later via API.',
+    }),
   }),
   outputs: z.unknown(),
   run: async (ctx) => {
@@ -169,22 +166,14 @@ export const formsAddQuestion = defineUnit({
       .boolean()
       .default(false)
       .meta({ title: 'Required', description: 'Respondents must answer this question' }),
-    options: z
-      .array(z.string())
-      .optional()
-      .meta({
-        title: 'Answer Options',
-        description: 'List of choices (for Multiple Choice, Checkbox, Dropdown)',
-      }),
-    insertAtIndex: z
-      .number()
-      .int()
-      .min(0)
-      .optional()
-      .meta({
-        title: 'Insert At Position',
-        description: '0 = first question. Leave blank to add at the end.',
-      }),
+    options: z.array(z.string()).optional().meta({
+      title: 'Answer Options',
+      description: 'List of choices (for Multiple Choice, Checkbox, Dropdown)',
+    }),
+    insertAtIndex: z.number().int().min(0).optional().meta({
+      title: 'Insert At Position',
+      description: '0 = first question. Leave blank to add at the end.',
+    }),
   }),
   outputs: z.unknown(),
   loadOptions: { formId: loadForms },
@@ -273,14 +262,10 @@ export const formsDeleteItem = defineUnit({
   auth: { type: 'oauth2', required: true },
   inputs: z.object({
     formId: z.string().meta({ title: 'Form' }),
-    itemIndex: z
-      .number()
-      .int()
-      .min(0)
-      .meta({
-        title: 'Question Position',
-        description: '0-based index of the question to delete (0 = first question)',
-      }),
+    itemIndex: z.number().int().min(0).meta({
+      title: 'Question Position',
+      description: '0-based index of the question to delete (0 = first question)',
+    }),
   }),
   outputs: z.unknown(),
   loadOptions: { formId: loadForms },

@@ -16,22 +16,22 @@ A **run** is one execution of a flow. Its full history lives in `run_events` (ap
 
 ## Event shape (conceptual)
 
-| Field | Notes |
-|---|---|
-| `runId` | UUID |
-| `seq` | Monotonic per run |
-| `type` | `RunStarted` / `StepStarted` / `StepSucceeded` / `StepFailed` / `Suspended` / `Resumed` / `RunFinished` |
-| `nodeId` | Graph node this event belongs to |
-| `stepId` | Per-attempt id within a node |
-| `attempt` | Retry counter |
-| `at` | Timestamp |
-| `payload` | Event-specific data (inputs, output, error, suspension key) |
+| Field     | Notes                                                                                                   |
+| --------- | ------------------------------------------------------------------------------------------------------- |
+| `runId`   | UUID                                                                                                    |
+| `seq`     | Monotonic per run                                                                                       |
+| `type`    | `RunStarted` / `StepStarted` / `StepSucceeded` / `StepFailed` / `Suspended` / `Resumed` / `RunFinished` |
+| `nodeId`  | Graph node this event belongs to                                                                        |
+| `stepId`  | Per-attempt id within a node                                                                            |
+| `attempt` | Retry counter                                                                                           |
+| `at`      | Timestamp                                                                                               |
+| `payload` | Event-specific data (inputs, output, error, suspension key)                                             |
 
 The actual types live in [`packages/engine/src/events.ts`](https://github.com/) (see [engine package page](../packages/engine)).
 
 ## Projection
 
-`run_steps` is updated as events are appended. It holds the *current* status of every node for fast UI reads. A rebuild from events must be deterministic and produce the same `run_steps` rows.
+`run_steps` is updated as events are appended. It holds the _current_ status of every node for fast UI reads. A rebuild from events must be deterministic and produce the same `run_steps` rows.
 
 ## Idempotency
 
@@ -69,11 +69,17 @@ After the run, `run_events` looks like:
 ```jsonc
 [
   { "seq": 1, "type": "run.started" },
-  { "seq": 2, "type": "step.succeeded", "nodeId": "trigger",     "attempt": 1 },
-  { "seq": 3, "type": "step.failed",    "nodeId": "fetch_user",  "attempt": 1, "error": { "code": "http.503" } },
-  { "seq": 4, "type": "step.succeeded", "nodeId": "fetch_user",  "attempt": 2 },
-  { "seq": 5, "type": "step.succeeded", "nodeId": "send_email",  "attempt": 1 },
-  { "seq": 6, "type": "run.completed" }
+  { "seq": 2, "type": "step.succeeded", "nodeId": "trigger", "attempt": 1 },
+  {
+    "seq": 3,
+    "type": "step.failed",
+    "nodeId": "fetch_user",
+    "attempt": 1,
+    "error": { "code": "http.503" },
+  },
+  { "seq": 4, "type": "step.succeeded", "nodeId": "fetch_user", "attempt": 2 },
+  { "seq": 5, "type": "step.succeeded", "nodeId": "send_email", "attempt": 1 },
+  { "seq": 6, "type": "run.completed" },
 ]
 ```
 
@@ -81,12 +87,12 @@ Folding this with `fold(events)` (see [`@ncb/engine`](../packages/engine#folding
 
 ```jsonc
 {
-  "run":   { "status": "completed", "startedAt": "...", "completedAt": "..." },
+  "run": { "status": "completed", "startedAt": "...", "completedAt": "..." },
   "steps": {
-    "trigger":    { "status": "succeeded", "attempts": 1 },
+    "trigger": { "status": "succeeded", "attempts": 1 },
     "fetch_user": { "status": "succeeded", "attempts": 2 },
-    "send_email": { "status": "succeeded", "attempts": 1 }
-  }
+    "send_email": { "status": "succeeded", "attempts": 1 },
+  },
 }
 ```
 

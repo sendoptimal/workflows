@@ -45,8 +45,28 @@ describe('idempotency key stability', () => {
     const resolver: UnitResolver = { resolve: () => makeCapturingUnit((k) => keys.push(k)) };
     const events = new InMemoryEventStore();
     const sig = new AbortController().signal;
-    await executeStep({ runId: 'run-1', orgId: 'o', node, resolvedInput: {}, attempt: 1, mode: 'live', events, resolver, abortSignal: sig });
-    await executeStep({ runId: 'run-1', orgId: 'o', node: { ...node, id: 'n2' }, resolvedInput: {}, attempt: 1, mode: 'live', events, resolver, abortSignal: sig });
+    await executeStep({
+      runId: 'run-1',
+      orgId: 'o',
+      node,
+      resolvedInput: {},
+      attempt: 1,
+      mode: 'live',
+      events,
+      resolver,
+      abortSignal: sig,
+    });
+    await executeStep({
+      runId: 'run-1',
+      orgId: 'o',
+      node: { ...node, id: 'n2' },
+      resolvedInput: {},
+      attempt: 1,
+      mode: 'live',
+      events,
+      resolver,
+      abortSignal: sig,
+    });
     expect(keys[0]).not.toBe(keys[1]);
   });
 });
@@ -66,7 +86,9 @@ describe('SSRF egress policy (ctx.fetch)', () => {
     await expect(ctx.fetch('http://10.0.0.1/')).rejects.toThrow(/private|loopback/i);
   });
   it('blocks the cloud metadata IP', async () => {
-    await expect(ctx.fetch('http://169.254.169.254/latest/meta-data/')).rejects.toThrow(/private|loopback/i);
+    await expect(ctx.fetch('http://169.254.169.254/latest/meta-data/')).rejects.toThrow(
+      /private|loopback/i,
+    );
   });
   it('blocks loopback', async () => {
     await expect(ctx.fetch('http://127.0.0.1:9/')).rejects.toThrow(/private|loopback/i);

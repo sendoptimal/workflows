@@ -35,13 +35,10 @@ export const gmailSend = defineUnit({
     bcc: z.string().optional().meta({ title: 'Bcc' }),
     subject: z.string().meta({ title: 'Subject' }),
     bodyText: z.string().optional().meta({ title: 'Body (plain text)' }),
-    bodyHtml: z
-      .string()
-      .optional()
-      .meta({
-        title: 'Body (HTML)',
-        description: 'If set, sent as text/html instead of plain text',
-      }),
+    bodyHtml: z.string().optional().meta({
+      title: 'Body (HTML)',
+      description: 'If set, sent as text/html instead of plain text',
+    }),
     threadId: z
       .string()
       .optional()
@@ -78,13 +75,10 @@ export const gmailCreateDraft = defineUnit({
     bcc: z.string().optional().meta({ title: 'Bcc' }),
     subject: z.string().meta({ title: 'Subject' }),
     bodyText: z.string().optional().meta({ title: 'Body (plain text)' }),
-    bodyHtml: z
-      .string()
-      .optional()
-      .meta({
-        title: 'Body (HTML)',
-        description: 'If set, drafted as text/html instead of plain text',
-      }),
+    bodyHtml: z.string().optional().meta({
+      title: 'Body (HTML)',
+      description: 'If set, drafted as text/html instead of plain text',
+    }),
     threadId: z
       .string()
       .optional()
@@ -116,13 +110,10 @@ export const gmailReply = defineUnit({
   inputs: z.object({
     messageId: z.string().meta({ title: 'Message ID', description: 'The message to reply to' }),
     bodyText: z.string().optional().meta({ title: 'Body (plain text)' }),
-    bodyHtml: z
-      .string()
-      .optional()
-      .meta({
-        title: 'Body (HTML)',
-        description: 'If set, sent as text/html instead of plain text',
-      }),
+    bodyHtml: z.string().optional().meta({
+      title: 'Body (HTML)',
+      description: 'If set, sent as text/html instead of plain text',
+    }),
   }),
   outputs: sendResultSchema,
   run: async (ctx) => {

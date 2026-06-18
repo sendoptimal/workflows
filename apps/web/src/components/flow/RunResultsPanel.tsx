@@ -112,7 +112,12 @@ function StepRow({
         }}
         className="flex w-full items-center gap-3 px-3 py-2 text-left transition-colors hover:bg-secondary/60"
       >
-        <ChevronRight className={cn('size-3.5 shrink-0 text-muted-foreground transition-transform', open && 'rotate-90')} />
+        <ChevronRight
+          className={cn(
+            'size-3.5 shrink-0 text-muted-foreground transition-transform',
+            open && 'rotate-90',
+          )}
+        />
         <StatusDot status={step.status} />
         <span className="grid size-5 shrink-0 place-items-center rounded bg-muted text-[10px] font-semibold text-muted-foreground">
           {index}

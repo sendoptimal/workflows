@@ -105,14 +105,14 @@ export const flowNodeTestRoutes: FastifyPluginAsync = (app) => {
               });
               return sample?.payload ?? null;
             });
-            if (captured != null) output = captured;
+            if (captured !== null) output = captured;
           } catch {
             // Fall through to provider pull / synthetic sample.
           }
         }
         // 2. Zapier-style: pull a recent REAL record from the provider when the
         // trigger + a connection support it; fall back to a synthetic sample.
-        if (output == null && body.node.connectionId) {
+        if (output === null && body.node.connectionId) {
           try {
             const connection = await withTenantTx((tx) =>
               loadConnectionCredential(tx, app.oauth.kek, body.node.connectionId!),
@@ -136,7 +136,7 @@ export const flowNodeTestRoutes: FastifyPluginAsync = (app) => {
                 const samples = await trigger.fetchSamples({ connection, fetch, nodeInputs });
                 if (Array.isArray(samples) && samples.length > 0) output = samples[0];
               }
-              if (output == null && trigger.type === 'polling') {
+              if (output === null && trigger.type === 'polling') {
                 const res = await trigger.poll({ connection, cursor: null, fetch, nodeInputs });
                 if (res.items.length > 0) output = res.items[0];
               }

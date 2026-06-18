@@ -19,11 +19,15 @@ describe('verifyHmacSha256', () => {
   it('rejects a tampered signature', () => {
     const sig = createHmac('sha256', secret).update(body).digest('hex');
     const bad = sig.slice(0, -1) + (sig.endsWith('0') ? '1' : '0');
-    expect(() => verifyHmacSha256({ secret, body, signature: bad })).toThrow(SignatureMismatchError);
+    expect(() => verifyHmacSha256({ secret, body, signature: bad })).toThrow(
+      SignatureMismatchError,
+    );
   });
 
   it('rejects a wrong-length signature', () => {
-    expect(() => verifyHmacSha256({ secret, body, signature: 'abcd' })).toThrow(SignatureMismatchError);
+    expect(() => verifyHmacSha256({ secret, body, signature: 'abcd' })).toThrow(
+      SignatureMismatchError,
+    );
   });
 });
 
@@ -83,6 +87,8 @@ describe('verifyGithubSignature', () => {
 
   it('rejects when the prefix is missing', () => {
     const hex = createHmac('sha256', secret).update(body).digest('hex');
-    expect(() => verifyGithubSignature({ secret, body, header: hex })).toThrow(SignatureFormatError);
+    expect(() => verifyGithubSignature({ secret, body, header: hex })).toThrow(
+      SignatureFormatError,
+    );
   });
 });

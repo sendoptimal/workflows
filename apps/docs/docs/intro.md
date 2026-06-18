@@ -12,17 +12,17 @@ A **workflow** is a directed graph of **units** (the PRD calls them "nodes"). Wh
 
 ## V1 unit types (9)
 
-| Unit | Purpose |
-|---|---|
-| **Trigger** | Time / event / condition entry point |
-| **Decision** | Branch on conditions over variables |
-| **API** | Fetch from connected external systems (Pipedrive, Gmail, Drive) |
-| **Send Email** | Send Gmail with optional embedded survey |
-| **Add Delay** | Pause minutes / hours / days |
-| **AI Call** | Prompt an LLM and extract typed named outputs |
-| **Get Record** | Read a record from the tenant's internal data system |
-| **Create Record** | Create a record in the tenant's internal data system |
-| **Update Record** | Update a record in the tenant's internal data system |
+| Unit              | Purpose                                                         |
+| ----------------- | --------------------------------------------------------------- |
+| **Trigger**       | Time / event / condition entry point                            |
+| **Decision**      | Branch on conditions over variables                             |
+| **API**           | Fetch from connected external systems (Pipedrive, Gmail, Drive) |
+| **Send Email**    | Send Gmail with optional embedded survey                        |
+| **Add Delay**     | Pause minutes / hours / days                                    |
+| **AI Call**       | Prompt an LLM and extract typed named outputs                   |
+| **Get Record**    | Read a record from the tenant's internal data system            |
+| **Create Record** | Create a record in the tenant's internal data system            |
+| **Update Record** | Update a record in the tenant's internal data system            |
 
 ## A worked example — "new GitHub issue → email me"
 

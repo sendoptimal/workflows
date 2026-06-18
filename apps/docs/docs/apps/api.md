@@ -74,42 +74,42 @@ Boots a `UnitRegistry` (same `bootRegistry()` the worker uses) and decorates `ap
 
 ## Endpoints today
 
-| Method | Path | Notes |
-|---|---|---|
-| `GET`  | `/healthz` | liveness |
-| `GET`  | `/docs` | Swagger UI |
-| `*`    | `/api/auth/*` | Better Auth (sign-in, sign-up, passkeys, 2FA, OAuth) |
-| `POST` | `/api/bootstrap` | idempotent first-run: ensures org + default project + test/live envs + admin membership |
-| `GET`  | `/api/me` | current user |
-| `GET`  | `/api/projects/:projectId/me` | requires permission |
-| `GET`  | `/api/projects` | list projects in active org |
-| `POST` | `/api/projects` | create project (atomic: project + admin membership + test/live envs) |
-| `GET`  | `/api/projects/:projectId/flows` | list flows |
-| `POST` | `/api/projects/:projectId/flows` | create flow |
-| `GET`  | `/api/flows/:flowId` | flow detail incl. latest version graph |
-| `POST` | `/api/flows/:flowId/versions` | save a new `FlowVersion` (with optional `publish` flag) |
-| `POST` | `/api/flows/:flowId/deploy` | upsert `FlowDeployment` for `env=test\|live` |
-| `POST` | `/api/flows/:flowId/test-run` | enqueue full-flow test run (editor+ role, test-env deployment) |
-| `POST` | `/api/flows/:flowId/test-run-inline` | in-process full-flow test (no queue, unsaved graph from body, 30s timeout) |
-| `POST` | `/api/flows/:flowId/nodes/:nodeId/test-run` | in-process single-step test (no BullMQ) |
-| `GET`  | `/api/flows/:flowId/test-samples/:nodeId` | get cached sample |
-| `PUT`  | `/api/flows/:flowId/test-samples/:nodeId` | cache sample |
-| `DELETE` | `/api/flows/:flowId/test-samples/:nodeId` | drop sample |
-| `GET`  | `/api/connections` | list connections for org+project+env |
-| `GET`  | `/api/connections/:id` | connection detail |
-| `POST` | `/api/connections` | create non-OAuth connection (apikey/basic/hmac/sigv4) |
-| `DELETE`| `/api/connections/:id` | revoke connection |
-| `GET`  | `/api/connections/auth/:packKey` | list auth schemes declared by pack |
-| `GET`  | `/api/projects/:projectId/members` | list project members |
-| `POST` | `/api/projects/:projectId/members` | add member by email (admin-only) |
-| `PATCH`| `/api/projects/:projectId/members/:userId` | change member role |
-| `DELETE`| `/api/projects/:projectId/members/:userId` | remove member |
-| `PATCH`| `/api/projects/:projectId` | rename project (admin-only) |
-| `GET`  | `/api/units` | catalog: every `(packKey, packVersion, unitKey)` in the registry |
-| `GET`  | `/api/units/:packKey/:packVersion/:unitKey` | unit detail; schema leaves annotated with `x-ncb-expression` |
-| `GET`  | `/api/oauth/start` | begin OAuth flow (state/PKCE) |
-| `GET`  | `/oauth/callback/:packKey` | OAuth callback; exchanges code, writes via `connections` service |
-| `POST` | `/hooks/:publicId` | public webhook ingress (HMAC-verified, deduped, captured) |
+| Method   | Path                                        | Notes                                                                                   |
+| -------- | ------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `GET`    | `/healthz`                                  | liveness                                                                                |
+| `GET`    | `/docs`                                     | Swagger UI                                                                              |
+| `*`      | `/api/auth/*`                               | Better Auth (sign-in, sign-up, passkeys, 2FA, OAuth)                                    |
+| `POST`   | `/api/bootstrap`                            | idempotent first-run: ensures org + default project + test/live envs + admin membership |
+| `GET`    | `/api/me`                                   | current user                                                                            |
+| `GET`    | `/api/projects/:projectId/me`               | requires permission                                                                     |
+| `GET`    | `/api/projects`                             | list projects in active org                                                             |
+| `POST`   | `/api/projects`                             | create project (atomic: project + admin membership + test/live envs)                    |
+| `GET`    | `/api/projects/:projectId/flows`            | list flows                                                                              |
+| `POST`   | `/api/projects/:projectId/flows`            | create flow                                                                             |
+| `GET`    | `/api/flows/:flowId`                        | flow detail incl. latest version graph                                                  |
+| `POST`   | `/api/flows/:flowId/versions`               | save a new `FlowVersion` (with optional `publish` flag)                                 |
+| `POST`   | `/api/flows/:flowId/deploy`                 | upsert `FlowDeployment` for `env=test\|live`                                            |
+| `POST`   | `/api/flows/:flowId/test-run`               | enqueue full-flow test run (editor+ role, test-env deployment)                          |
+| `POST`   | `/api/flows/:flowId/test-run-inline`        | in-process full-flow test (no queue, unsaved graph from body, 30s timeout)              |
+| `POST`   | `/api/flows/:flowId/nodes/:nodeId/test-run` | in-process single-step test (no BullMQ)                                                 |
+| `GET`    | `/api/flows/:flowId/test-samples/:nodeId`   | get cached sample                                                                       |
+| `PUT`    | `/api/flows/:flowId/test-samples/:nodeId`   | cache sample                                                                            |
+| `DELETE` | `/api/flows/:flowId/test-samples/:nodeId`   | drop sample                                                                             |
+| `GET`    | `/api/connections`                          | list connections for org+project+env                                                    |
+| `GET`    | `/api/connections/:id`                      | connection detail                                                                       |
+| `POST`   | `/api/connections`                          | create non-OAuth connection (apikey/basic/hmac/sigv4)                                   |
+| `DELETE` | `/api/connections/:id`                      | revoke connection                                                                       |
+| `GET`    | `/api/connections/auth/:packKey`            | list auth schemes declared by pack                                                      |
+| `GET`    | `/api/projects/:projectId/members`          | list project members                                                                    |
+| `POST`   | `/api/projects/:projectId/members`          | add member by email (admin-only)                                                        |
+| `PATCH`  | `/api/projects/:projectId/members/:userId`  | change member role                                                                      |
+| `DELETE` | `/api/projects/:projectId/members/:userId`  | remove member                                                                           |
+| `PATCH`  | `/api/projects/:projectId`                  | rename project (admin-only)                                                             |
+| `GET`    | `/api/units`                                | catalog: every `(packKey, packVersion, unitKey)` in the registry                        |
+| `GET`    | `/api/units/:packKey/:packVersion/:unitKey` | unit detail; schema leaves annotated with `x-ncb-expression`                            |
+| `GET`    | `/api/oauth/start`                          | begin OAuth flow (state/PKCE)                                                           |
+| `GET`    | `/oauth/callback/:packKey`                  | OAuth callback; exchanges code, writes via `connections` service                        |
+| `POST`   | `/hooks/:publicId`                          | public webhook ingress (HMAC-verified, deduped, captured)                               |
 
 ## Worked example — create a project then a flow
 

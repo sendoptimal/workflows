@@ -27,10 +27,10 @@ them in lexical order.
 
 **Roles used at runtime:**
 
-| Role          | Used by                            | Notes                          |
-| ------------- | ---------------------------------- | ------------------------------ |
-| `ncb_migrate` | `prisma migrate`, seed             | `BYPASSRLS`, owns every table  |
-| `ncb_app`     | `apps/api`, `apps/worker` clients  | RLS enforced, no DDL grants    |
+| Role          | Used by                           | Notes                         |
+| ------------- | --------------------------------- | ----------------------------- |
+| `ncb_migrate` | `prisma migrate`, seed            | `BYPASSRLS`, owns every table |
+| `ncb_app`     | `apps/api`, `apps/worker` clients | RLS enforced, no DDL grants   |
 
 `DATABASE_URL` in `.env` connects as `ncb_migrate` for migrations; the
 runtime client connects as `ncb_app` (see `packages/db/src/client.ts`).

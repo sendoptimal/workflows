@@ -40,9 +40,6 @@ export function CardFooter({ className, ...props }: HTMLAttributes<HTMLDivElemen
 
 export function Skeleton({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
   return (
-    <div
-      {...props}
-      className={cn('animate-pulse rounded-md bg-muted-foreground/10', className)}
-    />
+    <div {...props} className={cn('animate-pulse rounded-md bg-muted-foreground/10', className)} />
   );
 }

@@ -64,7 +64,9 @@ export function verifyStripeSignature(opts: {
   if (!Number.isFinite(ts) || Math.abs(now - ts) > tolerance) {
     throw new SignatureMismatchError('Stripe signature timestamp outside tolerance');
   }
-  const expected = createHmac('sha256', opts.secret).update(`${timestamp}.${opts.body}`).digest('hex');
+  const expected = createHmac('sha256', opts.secret)
+    .update(`${timestamp}.${opts.body}`)
+    .digest('hex');
   const expectedBuf = Buffer.from(expected, 'hex');
   for (const sig of signatures) {
     let buf: Buffer;
@@ -81,7 +83,11 @@ export function verifyStripeSignature(opts: {
 /**
  * Verify a GitHub `X-Hub-Signature-256` header (format: `sha256=<hex>`).
  */
-export function verifyGithubSignature(opts: { secret: string; body: string | Uint8Array; header: string }): void {
+export function verifyGithubSignature(opts: {
+  secret: string;
+  body: string | Uint8Array;
+  header: string;
+}): void {
   if (!opts.header.startsWith('sha256=')) {
     throw new SignatureFormatError('expected GitHub signature header to start with sha256=');
   }

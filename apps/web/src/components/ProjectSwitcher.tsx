@@ -60,7 +60,9 @@ export function ProjectSwitcher() {
           aria-label="Switch project"
         >
           <FolderKanban className="size-4 shrink-0 text-muted-foreground" />
-          <span className="min-w-0 flex-1 truncate text-left">{current?.name ?? 'Select project'}</span>
+          <span className="min-w-0 flex-1 truncate text-left">
+            {current?.name ?? 'Select project'}
+          </span>
           <ChevronsUpDown className="size-3.5 shrink-0 text-muted-foreground" />
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal>
@@ -82,10 +84,16 @@ export function ProjectSwitcher() {
                   className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-sm outline-none data-[highlighted]:bg-secondary"
                 >
                   <Check
-                    className={cn('size-4 shrink-0', p.id === currentId ? 'text-primary' : 'text-transparent')}
+                    className={cn(
+                      'size-4 shrink-0',
+                      p.id === currentId ? 'text-primary' : 'text-transparent',
+                    )}
                   />
                   <span className="min-w-0 flex-1 truncate">{p.name}</span>
-                  <Badge tone={p.role === 'admin' ? 'brand' : 'neutral'} className="shrink-0 capitalize">
+                  <Badge
+                    tone={p.role === 'admin' ? 'brand' : 'neutral'}
+                    className="shrink-0 capitalize"
+                  >
                     {p.role}
                   </Badge>
                 </DropdownMenu.Item>

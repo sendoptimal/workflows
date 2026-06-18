@@ -94,10 +94,7 @@ async function assertEgressAllowed(url: string, allowPrivate: boolean): Promise<
   }
   for (const a of addrs) {
     if (isBlockedIp(a.address)) {
-      throw new SsrfBlockedError(
-        `host ${host} resolves to private/loopback IP ${a.address}`,
-        host,
-      );
+      throw new SsrfBlockedError(`host ${host} resolves to private/loopback IP ${a.address}`, host);
     }
   }
 }
@@ -105,7 +102,10 @@ async function assertEgressAllowed(url: string, allowPrivate: boolean): Promise<
 /**
  * SafeFetch over globalThis.fetch with SSRF enforcement + hard timeout.
  */
-const basicSafeFetch: SafeFetch = async (url: string, opts?: SafeFetchOptions): Promise<SafeFetchResponse> => {
+const basicSafeFetch: SafeFetch = async (
+  url: string,
+  opts?: SafeFetchOptions,
+): Promise<SafeFetchResponse> => {
   await assertEgressAllowed(url, opts?.allowPrivate ?? false);
 
   const controller = new AbortController();
@@ -131,7 +131,9 @@ const basicSafeFetch: SafeFetch = async (url: string, opts?: SafeFetchOptions): 
     clearTimeout(timer);
 
     const responseHeaders: Record<string, string> = {};
-    res.headers.forEach((v, k) => { responseHeaders[k] = v; });
+    res.headers.forEach((v, k) => {
+      responseHeaders[k] = v;
+    });
 
     // Buffer body once for reuse across text/json/bytes
     const bodyBuffer = await res.arrayBuffer();
@@ -140,10 +142,7 @@ const basicSafeFetch: SafeFetch = async (url: string, opts?: SafeFetchOptions): 
     // Auto-throw on 401 so the walker can attempt token refresh + retry
     if (res.status === 401) {
       const bodyText = new TextDecoder().decode(bodyBytes);
-      throw new HttpAuthError(
-        `HTTP 401 Unauthorized from ${url}: ${bodyText.slice(0, 200)}`,
-        401,
-      );
+      throw new HttpAuthError(`HTTP 401 Unauthorized from ${url}: ${bodyText.slice(0, 200)}`, 401);
     }
 
     return {

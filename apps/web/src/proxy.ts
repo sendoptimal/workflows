@@ -9,10 +9,7 @@
  */
 import { NextResponse, type NextRequest } from 'next/server';
 
-const SESSION_COOKIE_NAMES = [
-  'better-auth.session_token',
-  '__Secure-better-auth.session_token',
-];
+const SESSION_COOKIE_NAMES = ['better-auth.session_token', '__Secure-better-auth.session_token'];
 
 function hasSessionCookie(req: NextRequest): boolean {
   return SESSION_COOKIE_NAMES.some((name) => Boolean(req.cookies.get(name)?.value));

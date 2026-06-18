@@ -212,8 +212,7 @@ const makeFilter =
       };
     } | null;
 
-    const eventTypeInPayload =
-      p?.payload?.scheduled_event?.event_type ?? p?.payload?.event_type; // current Calendly payload shape // fallback
+    const eventTypeInPayload = p?.payload?.scheduled_event?.event_type ?? p?.payload?.event_type; // current Calendly payload shape // fallback
 
     return eventTypeInPayload === uri;
   };

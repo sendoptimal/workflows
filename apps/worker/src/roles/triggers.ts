@@ -7,11 +7,7 @@
  * count (often 1–2 — BullMQ's JobScheduler is dedup-safe across instances).
  */
 import type { Worker } from 'bullmq';
-import {
-  mountTriggerWorker,
-  syncSchedulers,
-  type TriggerStore,
-} from '../triggers/index.js';
+import { mountTriggerWorker, syncSchedulers, type TriggerStore } from '../triggers/index.js';
 import { prismaTriggerStore } from '../triggers/prisma-store.js';
 import type { RedisConnection } from '../lib/redis-connection.js';
 
@@ -33,7 +29,11 @@ export interface TriggersRoleHandle {
 export async function startTriggersRole(
   opts: StartTriggersRoleOptions,
 ): Promise<TriggersRoleHandle> {
-  const log = opts.log ?? ((m): void => { console.warn(m); });
+  const log =
+    opts.log ??
+    ((m): void => {
+      console.warn(m);
+    });
   const store = opts.store ?? prismaTriggerStore();
   if (opts.enableScheduler !== false) {
     try {

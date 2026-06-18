@@ -133,7 +133,7 @@ export class UnitRegistry {
             out.push({
               packKey: entry.pack.key,
               packVersion: entry.pack.version,
-              trigger: t as PollingTriggerDefinition,
+              trigger: t,
             });
           }
         }
@@ -148,7 +148,7 @@ export class UnitRegistry {
         if (entry.pack.key !== packKey) continue;
         for (const t of entry.pack.triggers ?? []) {
           if (t.type === 'polling' && t.key === triggerKey) {
-            return t as PollingTriggerDefinition;
+            return t;
           }
         }
       }

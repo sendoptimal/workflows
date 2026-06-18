@@ -3,12 +3,11 @@
  * next.config.ts rewrites), so requests can use relative URLs and the
  * Better Auth session cookie flows naturally.
  */
-export async function api<T>(
-  path: string,
-  init: RequestInit = {},
-): Promise<T> {
+export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const hasBody = init.body !== undefined && init.body !== null;
-  const headers: Record<string, string> = { ...(init.headers as Record<string, string> | undefined) };
+  const headers: Record<string, string> = {
+    ...(init.headers as Record<string, string> | undefined),
+  };
   if (hasBody && !('content-type' in headers) && !('Content-Type' in headers)) {
     headers['content-type'] = 'application/json';
   }

@@ -1,6 +1,6 @@
 ---
 sidebar_position: 3
-title: "@ncb/units-utils"
+title: '@ncb/units-utils'
 ---
 
 # @ncb/units-utils

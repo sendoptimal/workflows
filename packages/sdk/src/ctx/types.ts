@@ -68,7 +68,11 @@ export interface RunContext<TInput = unknown, TConnection = undefined> {
   abortSignal: AbortSignal;
 
   /** Stream a structured log event tied to this step (in addition to logger.*). */
-  emit: (level: 'debug' | 'info' | 'warn' | 'error', msg: string, meta?: Record<string, unknown>) => void;
+  emit: (
+    level: 'debug' | 'info' | 'warn' | 'error',
+    msg: string,
+    meta?: Record<string, unknown>,
+  ) => void;
 }
 
 /** Helper to extract the inferred input type from a zod schema. */

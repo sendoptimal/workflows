@@ -10,16 +10,44 @@ import type { RunEvent } from '../events.js';
 describe('fold', () => {
   it('builds a succeeded run projection from a canonical event sequence', async () => {
     const s = new InMemoryEventStore();
-    await s.append({ runId: 'r1', orgId: 'o1', nodeId: null, attempt: null, type: 'run.started', payload: {} });
     await s.append({
-      runId: 'r1', orgId: 'o1', nodeId: 'n1', attempt: 1, type: 'step.started',
-      payload: { packKey: 'p', packVersion: '1.0.0', unitKey: 'u', unitVersion: 1, input: { x: 1 } },
+      runId: 'r1',
+      orgId: 'o1',
+      nodeId: null,
+      attempt: null,
+      type: 'run.started',
+      payload: {},
     });
     await s.append({
-      runId: 'r1', orgId: 'o1', nodeId: 'n1', attempt: 1, type: 'step.completed',
+      runId: 'r1',
+      orgId: 'o1',
+      nodeId: 'n1',
+      attempt: 1,
+      type: 'step.started',
+      payload: {
+        packKey: 'p',
+        packVersion: '1.0.0',
+        unitKey: 'u',
+        unitVersion: 1,
+        input: { x: 1 },
+      },
+    });
+    await s.append({
+      runId: 'r1',
+      orgId: 'o1',
+      nodeId: 'n1',
+      attempt: 1,
+      type: 'step.completed',
       payload: { output: { y: 2 }, durationMs: 5 },
     });
-    await s.append({ runId: 'r1', orgId: 'o1', nodeId: null, attempt: null, type: 'run.completed', payload: {} });
+    await s.append({
+      runId: 'r1',
+      orgId: 'o1',
+      nodeId: null,
+      attempt: null,
+      type: 'run.completed',
+      payload: {},
+    });
 
     const p = fold(await s.list('r1'));
     expect(p.run.status).toBe('succeeded');
@@ -37,25 +65,48 @@ describe('fold', () => {
 
   it('emits one StepProjection per (nodeId, attempt) including failed attempts', async () => {
     const s = new InMemoryEventStore();
-    await s.append({ runId: 'r1', orgId: 'o1', nodeId: null, attempt: null, type: 'run.started', payload: {} });
+    await s.append({
+      runId: 'r1',
+      orgId: 'o1',
+      nodeId: null,
+      attempt: null,
+      type: 'run.started',
+      payload: {},
+    });
     for (const attempt of [1, 2]) {
       await s.append({
-        runId: 'r1', orgId: 'o1', nodeId: 'n1', attempt, type: 'step.started',
+        runId: 'r1',
+        orgId: 'o1',
+        nodeId: 'n1',
+        attempt,
+        type: 'step.started',
         payload: { packKey: 'p', packVersion: '1.0.0', unitKey: 'u', unitVersion: 1, input: {} },
       });
       await s.append({
-        runId: 'r1', orgId: 'o1', nodeId: 'n1', attempt, type: 'step.failed',
+        runId: 'r1',
+        orgId: 'o1',
+        nodeId: 'n1',
+        attempt,
+        type: 'step.failed',
         payload: { errorCode: 'unit.boom', errorMessage: 'boom', durationMs: 1 },
       });
       if (attempt === 1) {
         await s.append({
-          runId: 'r1', orgId: 'o1', nodeId: 'n1', attempt, type: 'step.retried',
+          runId: 'r1',
+          orgId: 'o1',
+          nodeId: 'n1',
+          attempt,
+          type: 'step.retried',
           payload: { fromAttempt: 1, toAttempt: 2, errorCode: 'unit.boom' },
         });
       }
     }
     await s.append({
-      runId: 'r1', orgId: 'o1', nodeId: null, attempt: null, type: 'run.failed',
+      runId: 'r1',
+      orgId: 'o1',
+      nodeId: null,
+      attempt: null,
+      type: 'run.failed',
       payload: { errorCode: 'unit.boom', errorMessage: 'boom' },
     });
 

@@ -568,7 +568,7 @@ function ExpressionArrayField({
               )}
               <div className="flex-1">
                 <ExpressionInput
-                  value={safeToString(item as Parameters<typeof safeToString>[0])}
+                  value={safeToString(item)}
                   onChange={(v) => updateAt(i, v)}
                   upstream={upstream}
                   samples={samples}

@@ -3,12 +3,7 @@
  * Role hierarchy and role names are owned by `@ncb/shared`.
  */
 import { getPrismaClient } from '@ncb/db';
-import {
-  NcbError,
-  PROJECT_ROLES,
-  hasProjectRole,
-  type ProjectRole,
-} from '@ncb/shared';
+import { NcbError, PROJECT_ROLES, hasProjectRole, type ProjectRole } from '@ncb/shared';
 
 export class ForbiddenError extends NcbError {
   constructor(message = 'Forbidden') {

@@ -49,10 +49,10 @@ export function TestStepPanel({
         ...(node.connectionId ? { connectionId: node.connectionId } : {}),
         inputs: node.inputs,
       };
-      return api<TestRunResponse>(
-        `/api/flows/${flowId}/nodes/${node.id}/test-run`,
-        { method: 'POST', body: JSON.stringify({ node: flowNode, upstreamOutputs }) },
-      );
+      return api<TestRunResponse>(`/api/flows/${flowId}/nodes/${node.id}/test-run`, {
+        method: 'POST',
+        body: JSON.stringify({ node: flowNode, upstreamOutputs }),
+      });
     },
     onSuccess: (data) => {
       setResult(data);
@@ -81,9 +81,16 @@ export function TestStepPanel({
     },
   });
 
-  const current = result ?? (lastSample
-    ? ({ outcome: 'succeeded', output: lastSample.output, events: [], resolvedInput: null } satisfies TestRunResponse)
-    : null);
+  const current =
+    result ??
+    (lastSample
+      ? ({
+          outcome: 'succeeded',
+          output: lastSample.output,
+          events: [],
+          resolvedInput: null,
+        } satisfies TestRunResponse)
+      : null);
 
   function copyToken(path: string) {
     void navigator.clipboard.writeText(formatToken(node.id, path));
@@ -116,7 +123,9 @@ export function TestStepPanel({
           size="sm"
           variant="primary"
           loading={runMut.isPending}
-          onClick={() => { runMut.mutate(); }}
+          onClick={() => {
+            runMut.mutate();
+          }}
         >
           {lastSample ? 'Re-test' : isTrigger ? 'Fetch sample' : 'Test step'}
         </Button>
@@ -205,11 +214,15 @@ function SampleRows({
           <div
             key={path || '$root'}
             className="group flex cursor-pointer items-center gap-3 px-3 py-2 transition-colors hover:bg-accent"
-            onClick={() => { onCopy(path); }}
+            onClick={() => {
+              onCopy(path);
+            }}
             title={`Click to copy: ${token}`}
             role="button"
             tabIndex={0}
-            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') onCopy(path); }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') onCopy(path);
+            }}
           >
             {/* Value — primary content */}
             <span className="flex-1 truncate font-mono text-[11px] text-foreground">

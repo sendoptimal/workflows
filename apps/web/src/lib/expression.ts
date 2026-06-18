@@ -42,10 +42,7 @@ export function flattenPaths(value: unknown, prefix = ''): { path: string; value
     if (value.length === 0) return [{ path: prefix, value: [] }];
     // First sample item gives schema; arrays are awkward in dot-path syntax,
     // so we just show the array itself + a hint via "[0]" pseudo-key.
-    return [
-      { path: prefix, value },
-      ...flattenPaths(value[0], prefix ? `${prefix}.0` : '0'),
-    ];
+    return [{ path: prefix, value }, ...flattenPaths(value[0], prefix ? `${prefix}.0` : '0')];
   }
   const out: { path: string; value: unknown }[] = [];
   for (const [k, v] of Object.entries(value as Record<string, unknown>)) {

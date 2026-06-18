@@ -1,6 +1,6 @@
 ---
 sidebar_position: 4
-title: "@ncb/units-cli"
+title: '@ncb/units-cli'
 ---
 
 # @ncb/units-cli
@@ -17,14 +17,15 @@ The CLI is a Phase 0 placeholder. Today it prints an error and exits non-zero. T
 console.error('ncb-units: CLI not implemented yet (Phase 2).');
 process.exit(1);
 ```
+
 :::
 
 ## Planned commands
 
-| Command | Effect |
-|---|---|
+| Command                 | Effect                                                                                                                                                                                   |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ncb-units init <pack>` | Create `packages/unit-<pack>/` with `package.json` (incl. `ncb-unit-pack` keyword), `tsconfig.json`, `eslint.config.mjs`, `vitest.config.ts`, `src/index.ts` (empty pack), `src/units/`. |
-| `ncb-units add <unit>` | Add `src/units/<unit>.ts` with `defineUnit` skeleton + Zod schemas + a Vitest file under `src/units/__tests__/`. |
+| `ncb-units add <unit>`  | Add `src/units/<unit>.ts` with `defineUnit` skeleton + Zod schemas + a Vitest file under `src/units/__tests__/`.                                                                         |
 
 ## Until it ships
 

@@ -7,10 +7,10 @@ title: Versioning
 
 Three independent version axes coexist:
 
-| What | Identifier | Why |
-|---|---|---|
-| **Flow definition** | `flow.version` (integer, per flow) | Editing a published flow creates a new version; in-flight runs keep using the old graph. |
-| **Unit pack** | `pack.version` (semver string) | A pack is an npm-style package. Installing a new version coexists with the old; running flows reference an exact version. |
+| What                     | Identifier                                                                 | Why                                                                                                                                        |
+| ------------------------ | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Flow definition**      | `flow.version` (integer, per flow)                                         | Editing a published flow creates a new version; in-flight runs keep using the old graph.                                                   |
+| **Unit pack**            | `pack.version` (semver string)                                             | A pack is an npm-style package. Installing a new version coexists with the old; running flows reference an exact version.                  |
 | **Unit (within a pack)** | `unit.version` (integer, optional multi-version via `defineVersionedUnit`) | A pack can ship `uuid v1` and `uuid v2` at the same time. Old flows pinned to v1 keep working; new flows pick the pack's `defaultVersion`. |
 
 ## Why three axes
@@ -40,8 +40,9 @@ You wrote `hash` v1 that takes a string. Six months later you want to make it ac
 ```ts
 // before
 export const hash = defineUnit({
-  key: 'hash', version: 1,
-  inputs:  z.object({ input: z.string() }),
+  key: 'hash',
+  version: 1,
+  inputs: z.object({ input: z.string() }),
   outputs: z.object({ value: z.string() }),
   run: async ({ inputs }) => ({ value: sha256(inputs.input) }),
 });
@@ -51,15 +52,15 @@ export const hash = defineVersionedUnit({
   key: 'hash',
   displayName: 'Hash',
   category: 'utility',
-  defaultVersion: 2,                            // ← new flows pick v2
+  defaultVersion: 2, // ← new flows pick v2
   versions: {
     1: {
-      inputs:  z.object({ input: z.string() }),
+      inputs: z.object({ input: z.string() }),
       outputs: z.object({ value: z.string() }),
       run: async ({ inputs }) => ({ value: sha256(inputs.input) }),
     },
     2: {
-      inputs:  z.object({ input: z.union([z.string(), z.instanceof(Uint8Array)]) }),
+      inputs: z.object({ input: z.union([z.string(), z.instanceof(Uint8Array)]) }),
       outputs: z.object({ algo: z.literal('sha256'), hex: z.string() }),
       run: async ({ inputs }) => ({ algo: 'sha256', hex: sha256(inputs.input) }),
     },

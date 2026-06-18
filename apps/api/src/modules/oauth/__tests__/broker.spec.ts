@@ -187,9 +187,7 @@ describe('exchangeCode + refreshToken', () => {
       fetchImpl,
     });
     const [, init] = fetchImpl.mock.calls[0]!;
-    expect(init.headers.authorization).toBe(
-      `Basic ${Buffer.from('cid:csec').toString('base64')}`,
-    );
+    expect(init.headers.authorization).toBe(`Basic ${Buffer.from('cid:csec').toString('base64')}`);
     expect(init.body).not.toContain('client_secret=');
   });
 

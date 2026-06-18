@@ -8,6 +8,7 @@ import {
   type WebhookTriggerDefinition,
   type ScheduleTriggerDefinition,
   type ManualTriggerDefinition,
+  type LoadOptionsFn,
 } from './types.js';
 import { assertValidKey } from './validate.js';
 
@@ -25,7 +26,7 @@ export type DefineTriggerInput<S extends z.ZodTypeAny, C = unknown> =
   | (BaseInput<S> & {
       type: 'webhook';
       inputs?: z.ZodTypeAny;
-      loadOptions?: Record<string, import('./types.js').LoadOptionsFn<C>>;
+      loadOptions?: Record<string, LoadOptionsFn<C>>;
       manageScopes?: readonly string[];
       register?: WebhookTriggerDefinition<S, C>['register'];
       unregister?: WebhookTriggerDefinition<S, C>['unregister'];
@@ -42,7 +43,7 @@ export type DefineTriggerInput<S extends z.ZodTypeAny, C = unknown> =
   | (BaseInput<S> & {
       type: 'polling';
       inputs?: z.ZodTypeAny;
-      loadOptions?: Record<string, import('./types.js').LoadOptionsFn<C>>;
+      loadOptions?: Record<string, LoadOptionsFn<C>>;
       dedupeKey: (sample: z.infer<S>) => string;
       poll: (ctx: PollContext<C>) => Promise<PollResult<z.infer<S>>>;
       fetchSamples?: PollingTriggerDefinition<S, C>['fetchSamples'];
@@ -65,7 +66,7 @@ export function defineTrigger<S extends z.ZodTypeAny, C = unknown>(
         type: 'webhook',
         ...(def.inputs ? { inputs: def.inputs } : {}),
         ...(def.loadOptions
-          ? { loadOptions: def.loadOptions as Record<string, import('./types.js').LoadOptionsFn> }
+          ? { loadOptions: def.loadOptions as Record<string, LoadOptionsFn> }
           : {}),
         ...(def.manageScopes ? { manageScopes: def.manageScopes } : {}),
         ...(def.register
@@ -123,7 +124,7 @@ export function defineTrigger<S extends z.ZodTypeAny, C = unknown>(
         type: 'polling',
         ...(def.inputs ? { inputs: def.inputs } : {}),
         ...(def.loadOptions
-          ? { loadOptions: def.loadOptions as Record<string, import('./types.js').LoadOptionsFn> }
+          ? { loadOptions: def.loadOptions as Record<string, LoadOptionsFn> }
           : {}),
         dedupeKey: def.dedupeKey,
         // eslint-disable-next-line @typescript-eslint/no-explicit-any

@@ -36,18 +36,18 @@ These are decided. Changing one requires an RFC.
 
 ## Stack at a glance
 
-| Layer | Choice |
-|---|---|
-| Language | Node ≥22.13, TypeScript 6 strict |
-| Monorepo | pnpm 10 + Turbo 2.9 |
-| Web | Next.js 16, React 19, Tailwind 4, `@xyflow/react`, TanStack Query, Zustand |
-| API | Fastify 5 + `fastify-type-provider-zod` + auto OpenAPI |
-| Worker | BullMQ 5 + ioredis |
-| ORM | Prisma 7.8 (multi-file schema, `prisma-client` generator) |
-| Queue/cache | Valkey 8 (BullMQ) |
-| Sandbox | `isolated-vm` per step |
-| Auth | Better Auth 1.6 (Organization + Passkeys + 2FA + OAuth) |
-| Deploy | AWS ECS Fargate (no Vercel); Terraform IaC |
+| Layer       | Choice                                                                     |
+| ----------- | -------------------------------------------------------------------------- |
+| Language    | Node ≥22.13, TypeScript 6 strict                                           |
+| Monorepo    | pnpm 10 + Turbo 2.9                                                        |
+| Web         | Next.js 16, React 19, Tailwind 4, `@xyflow/react`, TanStack Query, Zustand |
+| API         | Fastify 5 + `fastify-type-provider-zod` + auto OpenAPI                     |
+| Worker      | BullMQ 5 + ioredis                                                         |
+| ORM         | Prisma 7.8 (multi-file schema, `prisma-client` generator)                  |
+| Queue/cache | Valkey 8 (BullMQ)                                                          |
+| Sandbox     | `isolated-vm` per step                                                     |
+| Auth        | Better Auth 1.6 (Organization + Passkeys + 2FA + OAuth)                    |
+| Deploy      | AWS ECS Fargate (no Vercel); Terraform IaC                                 |
 
 ## Implementation status (as of writing)
 

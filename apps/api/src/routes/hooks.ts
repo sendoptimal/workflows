@@ -229,7 +229,7 @@ export const hooksRoutes: FastifyPluginAsync = async (app) => {
                 unitKey?: string;
               }
             | undefined;
-          const nodeInputs = (startNode?.inputs ?? {}) as Record<string, unknown>;
+          const nodeInputs = startNode?.inputs ?? {};
           const def =
             t.packKey && t.packVersion && t.unitKey
               ? app.units.getTrigger(t.packKey, t.packVersion, t.unitKey)

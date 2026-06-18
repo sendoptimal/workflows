@@ -65,9 +65,7 @@ function detectDriver(): MailDriver {
 function consoleMailer(): Mailer {
   return {
     send({ to, subject, template, data }) {
-      console.warn(
-        `[mailer:noop] "${subject}" → ${to} (${template}) ${JSON.stringify(data)}`,
-      );
+      console.warn(`[mailer:noop] "${subject}" → ${to} (${template}) ${JSON.stringify(data)}`);
       return Promise.resolve();
     },
   };

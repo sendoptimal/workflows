@@ -240,9 +240,9 @@ export function createPrismaEventStore(orgId: string, meta: RunMeta): EventStore
     },
 
     // list() is only needed for tests / replay — not called during live execution
-    async list(runId: string): Promise<RunEvent[]> {
+    list(runId: string): Promise<RunEvent[]> {
       void runId;
-      return [];
+      return Promise.resolve([]);
     },
   };
 }

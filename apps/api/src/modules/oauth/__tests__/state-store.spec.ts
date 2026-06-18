@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { inMemoryOAuthStateStore, type OAuthStateEntry } from '../state-store.js';
 
-function entry(state: string, createdAt: number, over: Partial<OAuthStateEntry> = {}): OAuthStateEntry {
+function entry(
+  state: string,
+  createdAt: number,
+  over: Partial<OAuthStateEntry> = {},
+): OAuthStateEntry {
   return {
     state,
     orgId: 'o',

@@ -1,6 +1,6 @@
 ---
 sidebar_position: 10
-title: "@ncb/config"
+title: '@ncb/config'
 ---
 
 # @ncb/config
@@ -34,7 +34,9 @@ Shared base configs for ESLint, TypeScript, and Vitest. Every package extends fr
 
 ```ts
 // ❌ lint error
-function parse(input: any) { return JSON.parse(input); }
+function parse(input: any) {
+  return JSON.parse(input);
+}
 
 // ✅ use unknown + narrow
 function parse(input: unknown): unknown {
@@ -70,7 +72,7 @@ const config = ConfigSchema.parse(JSON.parse(raw));
 import { describe, it } from 'vitest';
 
 describe('foo invariant', () => {
-  it.todo('rejects negative IDs', () => {});      // ✅ no lint warning here
+  it.todo('rejects negative IDs', () => {}); // ✅ no lint warning here
 });
 ```
 

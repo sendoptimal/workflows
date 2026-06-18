@@ -45,7 +45,7 @@ export function createConnectionLoader(config?: ConnectionLoaderConfig): Connect
   }
   const kek = staticKekProvider(kekBytes);
 
-  return async (connectionId: string): Promise<unknown | null> => {
+  return async (connectionId: string): Promise<unknown> => {
     const db = getPrismaClient();
 
     // Load connection row with packKey for provider lookup
@@ -117,6 +117,7 @@ export function createConnectionLoader(config?: ConnectionLoaderConfig): Connect
             throw new Error(
               `OAuth token expired and refresh failed for connection ${connectionId}. ` +
                 `The connection has been marked as expired — re-authorize in the flow editor.`,
+              { cause: err },
             );
           }
         } else {

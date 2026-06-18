@@ -15,7 +15,9 @@ export type StepOutputs = Record<string, unknown>;
 
 const NODE_RE = '[A-Za-z0-9_-]+';
 const PATH_RE = '(?:\\.[A-Za-z0-9_]+)*';
-const SINGLE = new RegExp(`^\\s*\\{\\{\\s*steps\\.(${NODE_RE})\\.output(${PATH_RE})\\s*\\}\\}\\s*$`);
+const SINGLE = new RegExp(
+  `^\\s*\\{\\{\\s*steps\\.(${NODE_RE})\\.output(${PATH_RE})\\s*\\}\\}\\s*$`,
+);
 const ANY = new RegExp(`\\{\\{\\s*steps\\.(${NODE_RE})\\.output(${PATH_RE})\\s*\\}\\}`, 'g');
 
 export function resolveExpressions(value: unknown, steps: StepOutputs): unknown {

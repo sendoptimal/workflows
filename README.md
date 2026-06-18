@@ -17,31 +17,31 @@ When a trigger fires, the engine walks the graph and runs each unit in turn, fee
 
 ## Built-in units
 
-| Unit | Purpose |
-|---|---|
-| **Trigger** | Entry point — time-based, event-based, or condition-based |
-| **Decision** | Branch the workflow based on conditions over variables |
-| **API** | Call a connected external system |
-| **Send Email** | Send an email, optionally with an embedded survey |
-| **Add Delay** | Pause the workflow (minutes / hours / days) |
-| **AI Call** | Prompt an LLM and extract typed, named outputs |
-| **Get Record** | Read a record from a connected data system |
-| **Create Record** | Create a record in a connected data system |
-| **Update Record** | Update a record in a connected data system |
+| Unit              | Purpose                                                   |
+| ----------------- | --------------------------------------------------------- |
+| **Trigger**       | Entry point — time-based, event-based, or condition-based |
+| **Decision**      | Branch the workflow based on conditions over variables    |
+| **API**           | Call a connected external system                          |
+| **Send Email**    | Send an email, optionally with an embedded survey         |
+| **Add Delay**     | Pause the workflow (minutes / hours / days)               |
+| **AI Call**       | Prompt an LLM and extract typed, named outputs            |
+| **Get Record**    | Read a record from a connected data system                |
+| **Create Record** | Create a record in a connected data system                |
+| **Update Record** | Update a record in a connected data system                |
 
 ## Architecture
 
-| Area | Choice |
-|---|---|
-| **Language** | Node.js (LTS) + TypeScript (strict) |
-| **Monorepo** | pnpm + Turborepo |
-| **Web** | Next.js (App Router), Tailwind v4, shadcn/ui, `@xyflow/react` canvas, TipTap, Monaco, TanStack Query, Zustand |
-| **API** | Fastify — REST only, zod-typed routes, internal to the web app |
-| **Database** | Postgres 17 via Prisma, with Row-Level Security |
-| **Queue / cache** | Valkey 8 + BullMQ |
-| **Sandbox** | `isolated-vm` — every step runs isolated |
-| **Auth** | Better Auth — organisations, passkeys, 2FA, OAuth |
-| **Deploy** | AWS ECS Fargate, provisioned with Terraform |
+| Area              | Choice                                                                                                        |
+| ----------------- | ------------------------------------------------------------------------------------------------------------- |
+| **Language**      | Node.js (LTS) + TypeScript (strict)                                                                           |
+| **Monorepo**      | pnpm + Turborepo                                                                                              |
+| **Web**           | Next.js (App Router), Tailwind v4, shadcn/ui, `@xyflow/react` canvas, TipTap, Monaco, TanStack Query, Zustand |
+| **API**           | Fastify — REST only, zod-typed routes, internal to the web app                                                |
+| **Database**      | Postgres 17 via Prisma, with Row-Level Security                                                               |
+| **Queue / cache** | Valkey 8 + BullMQ                                                                                             |
+| **Sandbox**       | `isolated-vm` — every step runs isolated                                                                      |
+| **Auth**          | Better Auth — organisations, passkeys, 2FA, OAuth                                                             |
+| **Deploy**        | AWS ECS Fargate, provisioned with Terraform                                                                   |
 
 ### Security non-negotiables
 
@@ -93,7 +93,7 @@ Three deployable apps sit on top of a set of shared packages. The apps never sha
 
 ### The packages
 
-- **`packages/sdk`** — the public contract for **unit authors**, and the only surface a unit ever sees. It exports `defineUnit` / `defineVersionedUnit` / `defineTrigger` / `defineUnitPack`, the `RunContext` / `Logger` / `SafeFetch` *types* that the engine implements, and pure helpers (PII markers, idempotency-key derivation, HMAC/Stripe/GitHub signature verification). It deliberately has **no dependency** on the engine, BullMQ, or Prisma — that boundary is what makes "add any integration later" safe and is enforced by a semver contract test.
+- **`packages/sdk`** — the public contract for **unit authors**, and the only surface a unit ever sees. It exports `defineUnit` / `defineVersionedUnit` / `defineTrigger` / `defineUnitPack`, the `RunContext` / `Logger` / `SafeFetch` _types_ that the engine implements, and pure helpers (PII markers, idempotency-key derivation, HMAC/Stripe/GitHub signature verification). It deliberately has **no dependency** on the engine, BullMQ, or Prisma — that boundary is what makes "add any integration later" safe and is enforced by a semver contract test.
 - **`packages/units-*`** — the **units** themselves, grouped into installable packs (`units-http`, `units-control`, `units-transform`, `units-utils`, `units-pipedrive`, `units-hubspot`, `units-google-sheets`, `units-google-forms`, `units-calendly`, …). Each pack declares its units and triggers via the SDK and is marked with a `keywords: ["ncb-unit-pack"]` tag so it can be discovered at runtime. `packages/units-cli` scaffolds new packs and units.
 - **`packages/engine`** — the execution **core**, a pure library with no web framework. It contains the event-sourced executor, the graph walker (branches, loops, paths), the JSONata expression resolver that wires each unit's inputs from upstream outputs, the event `fold` that rebuilds run state from the log, and the BullMQ queue/job definitions shared by both the API (producer) and the worker (consumer). The worker is the only place that drains the queue; the engine is what it runs once it does.
 - **Registry** — at boot, the worker (and the API, for metadata) scans installed packs and builds a `(packKey, version, unitKey) → implementation` map. Multiple versions of a pack coexist, and the engine runs the exact version a flow pinned. The API re-exposes this as `/units` so the builder's palette and config forms are generated from schemas, never hand-maintained.
@@ -109,7 +109,7 @@ Three deployable apps sit on top of a set of shared packages. The apps never sha
 
 ### How connections are handled
 
-A *connection* is a tenant's stored credential for an external system (an API key, basic auth, or an OAuth grant). They are created and used along a strict split: **the API encrypts and stores; the worker decrypts and uses, just-in-time.**
+A _connection_ is a tenant's stored credential for an external system (an API key, basic auth, or an OAuth grant). They are created and used along a strict split: **the API encrypts and stores; the worker decrypts and uses, just-in-time.**
 
 - **Storing** — credentials are written through the API's connection service into `connections` + `connection_versions` using **envelope encryption** (`packages/crypto`, with the KEK from `NCB_KEK`). The API never returns secret values back to the web app — only metadata and status.
 - **OAuth** — for OAuth connections the API runs the broker: Authorization Code with PKCE and refresh, one shared callback endpoint, and a state store. The resulting tokens are encrypted and stored like any other credential. The web UI kicks off the flow in a popup and only ever sees connection status.

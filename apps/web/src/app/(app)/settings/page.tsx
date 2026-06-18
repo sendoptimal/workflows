@@ -121,7 +121,8 @@ export default function SettingsPage() {
       <div className="mb-8">
         <h1 className="text-3xl font-semibold tracking-tight">Project settings</h1>
         <p className="mt-1.5 text-sm text-muted-foreground">
-          Manage <span className="font-medium text-foreground">{current.name}</span> and its members.
+          Manage <span className="font-medium text-foreground">{current.name}</span> and its
+          members.
         </p>
       </div>
 
@@ -151,7 +152,8 @@ export default function SettingsPage() {
           </Button>
         </div>
         <p className="mt-2 text-xs text-muted-foreground">
-          Slug <code className="rounded bg-muted px-1 py-0.5 font-mono">{current.slug}</code> can't be changed.
+          Slug <code className="rounded bg-muted px-1 py-0.5 font-mono">{current.slug}</code> can't
+          be changed.
         </p>
       </Card>
 
@@ -163,7 +165,9 @@ export default function SettingsPage() {
           <strong>editor</strong> builds flows, <strong>viewer</strong> reads only.
         </p>
 
-        {isAdmin ? <AddMemberForm pending={addMember.isPending} onAdd={(v) => addMember.mutate(v)} /> : null}
+        {isAdmin ? (
+          <AddMemberForm pending={addMember.isPending} onAdd={(v) => addMember.mutate(v)} />
+        ) : null}
 
         <div className="mt-5 divide-y divide-border rounded-xl border border-border">
           {membersQuery.isPending ? (
@@ -177,7 +181,9 @@ export default function SettingsPage() {
               </div>
             ))
           ) : membersQuery.isError ? (
-            <p className="px-4 py-6 text-center text-sm text-destructive">Could not load members.</p>
+            <p className="px-4 py-6 text-center text-sm text-destructive">
+              Could not load members.
+            </p>
           ) : (
             (membersQuery.data ?? []).map((m) => (
               <div key={m.userId} className="flex items-center gap-3 px-4 py-3">
@@ -187,7 +193,9 @@ export default function SettingsPage() {
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium">
                     {m.name || m.email}
-                    {m.isSelf ? <span className="ml-1.5 text-xs text-muted-foreground">(you)</span> : null}
+                    {m.isSelf ? (
+                      <span className="ml-1.5 text-xs text-muted-foreground">(you)</span>
+                    ) : null}
                   </p>
                   <p className="truncate text-xs text-muted-foreground">{m.email}</p>
                 </div>

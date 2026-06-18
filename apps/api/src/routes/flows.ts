@@ -262,7 +262,7 @@ export const flowsRoutes: FastifyPluginCallback = (app, _opts, done) => {
 
         if (!body.publish) {
           // Save draft: update in-place if already a draft; otherwise create v+1.
-          if (latest && latest.status === 'draft') {
+          if (latest?.status === 'draft') {
             return tx.flowVersion.update({
               where: { id: latest.id },
               // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-explicit-any
@@ -288,7 +288,7 @@ export const flowsRoutes: FastifyPluginCallback = (app, _opts, done) => {
         }
 
         // Publish: promote existing draft or create a new published version.
-        if (latest && latest.status === 'draft') {
+        if (latest?.status === 'draft') {
           return tx.flowVersion.update({
             where: { id: latest.id },
             data: {
@@ -464,7 +464,7 @@ export const flowsRoutes: FastifyPluginCallback = (app, _opts, done) => {
         startNode?.packKey && startNode.packVersion && startNode.unitKey
           ? app.units.getTrigger(startNode.packKey, startNode.packVersion, startNode.unitKey)
           : null;
-      if (!def || def.type !== 'webhook' || def.register) {
+      if (def?.type !== 'webhook' || def.register) {
         return reply.send({ url: null, manual: false });
       }
       const result = await reconcileWebhookTriggers({

@@ -1,12 +1,6 @@
 'use client';
 
-import {
-  createContext,
-  useContext,
-  useEffect,
-  useState,
-  type ReactNode,
-} from 'react';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from './api';
 
@@ -61,8 +55,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
   // choice, else the bootstrap default, else the first project.
   useEffect(() => {
     if (currentId !== null || projects.length === 0) return;
-    const stored =
-      typeof window !== 'undefined' ? window.localStorage.getItem(LS_KEY) : null;
+    const stored = typeof window !== 'undefined' ? window.localStorage.getItem(LS_KEY) : null;
     const valid = stored && projects.some((p) => p.id === stored) ? stored : null;
     const bootstrapId =
       bootstrap.data && projects.some((p) => p.id === bootstrap.data.projectId)

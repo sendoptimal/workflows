@@ -56,7 +56,12 @@ export function ConnectionPicker({
   const [reconnectName, setReconnectName] = useState<string | null>(null);
 
   return (
-    <div className={cn('mb-5 rounded-lg border p-3', isExpired ? 'border-destructive/40 bg-destructive/5' : 'border-primary/20 bg-primary/5')}>
+    <div
+      className={cn(
+        'mb-5 rounded-lg border p-3',
+        isExpired ? 'border-destructive/40 bg-destructive/5' : 'border-primary/20 bg-primary/5',
+      )}
+    >
       <div className="mb-2 flex items-center justify-between">
         <div>
           <div className="text-[11px] font-semibold uppercase tracking-wide text-foreground">
@@ -76,7 +81,12 @@ export function ConnectionPicker({
             }
             setCreating(true);
           }}
-          className={cn('text-xs font-medium', isExpired ? 'text-destructive hover:text-destructive/80' : 'text-primary hover:text-foreground')}
+          className={cn(
+            'text-xs font-medium',
+            isExpired
+              ? 'text-destructive hover:text-destructive/80'
+              : 'text-primary hover:text-foreground',
+          )}
         >
           {isExpired ? '↻ Reconnect' : '+ Add new'}
         </button>
@@ -106,7 +116,11 @@ export function ConnectionPicker({
           {connections.map((c) => (
             <option key={c.id} value={c.id}>
               {connectionLabel(c)}
-              {c.status === 'expired' ? ' ⚠️ (expired)' : c.status !== 'active' ? ` (${c.status})` : ''}
+              {c.status === 'expired'
+                ? ' ⚠️ (expired)'
+                : c.status !== 'active'
+                  ? ` (${c.status})`
+                  : ''}
             </option>
           ))}
         </select>
@@ -164,14 +178,11 @@ export function ConnectionCreateDialog({
   });
 
   const [chosen, setChosen] = useState<
-    | { kind: 'oauth'; providerKey: string }
-    | { kind: 'scheme'; schemeKey: string }
-    | null
+    { kind: 'oauth'; providerKey: string } | { kind: 'scheme'; schemeKey: string } | null
   >(null);
 
   const options = authQuery.data;
-  const totalOptions =
-    (options?.oauthProviders.length ?? 0) + (options?.authSchemes.length ?? 0);
+  const totalOptions = (options?.oauthProviders.length ?? 0) + (options?.authSchemes.length ?? 0);
 
   // Auto-select if exactly one option exists.
   useEffect(() => {
@@ -216,7 +227,9 @@ export function ConnectionCreateDialog({
           <div className="text-xs text-muted-foreground">Loading…</div>
         ) : authQuery.isError ? (
           <div className="text-xs text-destructive">
-            {authQuery.error instanceof Error ? authQuery.error.message : 'Failed to load auth options'}
+            {authQuery.error instanceof Error
+              ? authQuery.error.message
+              : 'Failed to load auth options'}
           </div>
         ) : totalOptions === 0 ? (
           <div className="rounded-md border border-warning/30 bg-warning/10 px-3 py-3 text-xs text-warning">
@@ -234,7 +247,9 @@ export function ConnectionCreateDialog({
               env={env}
               reconnectName={reconnectName}
               onCreated={(id) => {
-                void queryClient.invalidateQueries({ queryKey: ['connections', packKey, projectId, env] });
+                void queryClient.invalidateQueries({
+                  queryKey: ['connections', packKey, projectId, env],
+                });
                 onCreated(id);
               }}
               onCancel={() => {
@@ -244,13 +259,13 @@ export function ConnectionCreateDialog({
           ) : (
             <SchemeForm
               packKey={packKey}
-              scheme={
-                options!.authSchemes.find((s) => s.key === chosen.schemeKey)!
-              }
+              scheme={options!.authSchemes.find((s) => s.key === chosen.schemeKey)!}
               projectId={projectId}
               env={env}
               onCreated={(id) => {
-                void queryClient.invalidateQueries({ queryKey: ['connections', packKey, projectId, env] });
+                void queryClient.invalidateQueries({
+                  queryKey: ['connections', packKey, projectId, env],
+                });
                 onCreated(id);
               }}
               onError={(m) => {

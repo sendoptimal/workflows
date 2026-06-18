@@ -9,24 +9,24 @@ Sixteen cross-cutting specs in [`contracts/`](https://github.com/) that encode i
 
 **Current status: 36 tests, all passing, 0 `it.todo`s.** Every contract that was a stub at Phase 0 is now backed by real assertions:
 
-| Spec | Tests | Invariant |
-|---|--:|---|
-| `audit.spec.ts` | 2 | Every state-changing API action writes an audit row with `actorId`, `orgId`, `at`, `action`, `target`. |
-| `auth-hardening.spec.ts` | 5 | Owners can't perform org actions without 2FA enrolled; passkey + 2FA required paths can't be bypassed. |
-| `concurrency-keys.spec.ts` | 1 | BullMQ jobs are namespaced so two orgs' jobs can't collide on a shared key. |
-| `event-log.spec.ts` | 1 | `run_events` is append-only; `seq` is monotonic per run; folding events reproduces `run_steps`. |
-| `graceful-shutdown.spec.ts` | 1 | Worker drains in-flight jobs on SIGTERM; no partial step is left mid-write. |
-| `idempotency.spec.ts` | 2 | `computeIdempotencyKey` is deterministic; retries with the same inputs do not produce duplicate side effects. |
-| `migration-expand-contract.spec.ts` | 2 | Schema migrations follow expand → backfill → contract; zero-downtime. |
-| `no-secret-leak.spec.ts` | 2 | No API response contains a field whose name matches a secret-name pattern (`*token*`, `*secret*`, `*password*`, `*apiKey*`). |
-| `oauth-refresh.spec.ts` | 2 | Expired OAuth access tokens are refreshed transparently; failures bubble as typed errors. |
-| `pii.spec.ts` | 2 | Fields wrapped with `pii(...)` are redacted from logs and `run_events` payloads. |
-| `replay.spec.ts` | 2 | Re-folding events with `ReplayMode = reuse` produces identical outputs; `ReplayMode = reexecute` re-runs side effects under a new idempotency key. |
-| `rls.spec.ts` | 1 | Every tenant-scoped table has an RLS policy; queries without `app.org_id` return zero rows. |
-| `schema-migration.spec.ts` | 2 | All migrations apply cleanly forward; `prisma migrate diff` against the generated schema is empty after `migrate dev`. |
-| `sdk-compat.spec.ts` | 6 | Pack runtime brand checks pass; pack-declared SDK major matches installed SDK major. |
-| `ssrf.spec.ts` | 3 | `ctx.fetch` blocks 169.254.169.254, RFC1918, loopback, link-local, and IPv6 equivalents — throws `SsrfBlockedError`. |
-| `suspended-runs.spec.ts` | 2 | `ctx.sleep`/`ctx.waitFor` release the worker; resume continues from the next event seq with the correct context. |
+| Spec                                | Tests | Invariant                                                                                                                                          |
+| ----------------------------------- | ----: | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `audit.spec.ts`                     |     2 | Every state-changing API action writes an audit row with `actorId`, `orgId`, `at`, `action`, `target`.                                             |
+| `auth-hardening.spec.ts`            |     5 | Owners can't perform org actions without 2FA enrolled; passkey + 2FA required paths can't be bypassed.                                             |
+| `concurrency-keys.spec.ts`          |     1 | BullMQ jobs are namespaced so two orgs' jobs can't collide on a shared key.                                                                        |
+| `event-log.spec.ts`                 |     1 | `run_events` is append-only; `seq` is monotonic per run; folding events reproduces `run_steps`.                                                    |
+| `graceful-shutdown.spec.ts`         |     1 | Worker drains in-flight jobs on SIGTERM; no partial step is left mid-write.                                                                        |
+| `idempotency.spec.ts`               |     2 | `computeIdempotencyKey` is deterministic; retries with the same inputs do not produce duplicate side effects.                                      |
+| `migration-expand-contract.spec.ts` |     2 | Schema migrations follow expand → backfill → contract; zero-downtime.                                                                              |
+| `no-secret-leak.spec.ts`            |     2 | No API response contains a field whose name matches a secret-name pattern (`*token*`, `*secret*`, `*password*`, `*apiKey*`).                       |
+| `oauth-refresh.spec.ts`             |     2 | Expired OAuth access tokens are refreshed transparently; failures bubble as typed errors.                                                          |
+| `pii.spec.ts`                       |     2 | Fields wrapped with `pii(...)` are redacted from logs and `run_events` payloads.                                                                   |
+| `replay.spec.ts`                    |     2 | Re-folding events with `ReplayMode = reuse` produces identical outputs; `ReplayMode = reexecute` re-runs side effects under a new idempotency key. |
+| `rls.spec.ts`                       |     1 | Every tenant-scoped table has an RLS policy; queries without `app.org_id` return zero rows.                                                        |
+| `schema-migration.spec.ts`          |     2 | All migrations apply cleanly forward; `prisma migrate diff` against the generated schema is empty after `migrate dev`.                             |
+| `sdk-compat.spec.ts`                |     6 | Pack runtime brand checks pass; pack-declared SDK major matches installed SDK major.                                                               |
+| `ssrf.spec.ts`                      |     3 | `ctx.fetch` blocks 169.254.169.254, RFC1918, loopback, link-local, and IPv6 equivalents — throws `SsrfBlockedError`.                               |
+| `suspended-runs.spec.ts`            |     2 | `ctx.sleep`/`ctx.waitFor` release the worker; resume continues from the next event seq with the correct context.                                   |
 
 The names above are stable; the assertions are append-only.
 
@@ -61,7 +61,7 @@ describe('event log', () => {
     const events = await store.readAll('r1');
     const shuffled = [...events].sort(() => Math.random() - 0.5);
 
-    expect(fold(events)).toEqual(fold(shuffled));  // projection invariant
+    expect(fold(events)).toEqual(fold(shuffled)); // projection invariant
   });
 });
 ```
@@ -88,11 +88,16 @@ describe('ssrf guard', () => {
   const ctx = buildRunContext(testOpts());
 
   it('blocks 169.254.169.254', async () => {
-    await expect(ctx.fetch('http://169.254.169.254/latest/meta-data/'))
-      .rejects.toBeInstanceOf(SsrfBlockedError);
+    await expect(ctx.fetch('http://169.254.169.254/latest/meta-data/')).rejects.toBeInstanceOf(
+      SsrfBlockedError,
+    );
   });
-  it('blocks 127.0.0.1',     async () => { /* ... */ });
-  it('blocks RFC1918',       async () => { /* ... */ });
+  it('blocks 127.0.0.1', async () => {
+    /* ... */
+  });
+  it('blocks RFC1918', async () => {
+    /* ... */
+  });
 });
 ```
 

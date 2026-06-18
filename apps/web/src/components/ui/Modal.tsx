@@ -61,9 +61,7 @@ export function Modal({
 
           <div>{children}</div>
 
-          {footer ? (
-            <div className="mt-6 flex items-center justify-end gap-2">{footer}</div>
-          ) : null}
+          {footer ? <div className="mt-6 flex items-center justify-end gap-2">{footer}</div> : null}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

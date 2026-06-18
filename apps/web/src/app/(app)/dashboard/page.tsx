@@ -59,8 +59,7 @@ export default function DashboardPage() {
   });
 
   const deleteFlow = useMutation({
-    mutationFn: (flowId: string) =>
-      api<{ ok: true }>(`/api/flows/${flowId}`, { method: 'DELETE' }),
+    mutationFn: (flowId: string) => api<{ ok: true }>(`/api/flows/${flowId}`, { method: 'DELETE' }),
     onSuccess: (_, flowId) => {
       success('Flow deleted');
       setDeleteConfirm(null);
@@ -117,14 +116,23 @@ export default function DashboardPage() {
       ) : flowsQuery.data && flowsQuery.data.length > 0 ? (
         <Card className="divide-y divide-border overflow-hidden p-0">
           {flowsQuery.data.map((flow) => (
-            <div key={flow.id} className="group flex items-center gap-4 px-5 py-4 transition-colors hover:bg-accent/40">
-              <Link href={`/flows/${flow.id}`} prefetch className="flex flex-1 items-center gap-4 min-w-0">
+            <div
+              key={flow.id}
+              className="group flex items-center gap-4 px-5 py-4 transition-colors hover:bg-accent/40"
+            >
+              <Link
+                href={`/flows/${flow.id}`}
+                prefetch
+                className="flex flex-1 items-center gap-4 min-w-0"
+              >
                 <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-accent text-accent-foreground ring-1 ring-inset ring-primary/10 transition-colors group-hover:bg-primary group-hover:text-primary-foreground">
                   <Workflow className="size-5" />
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-medium">{flow.name}</p>
-                  <p className="text-xs text-muted-foreground">Updated {formatDate(flow.updatedAt)}</p>
+                  <p className="text-xs text-muted-foreground">
+                    Updated {formatDate(flow.updatedAt)}
+                  </p>
                 </div>
                 <StatusBadge status={flow.status} />
                 <ChevronRight className="size-4 text-muted-foreground/50 transition-transform group-hover:translate-x-0.5 group-hover:text-muted-foreground" />
@@ -173,11 +181,18 @@ export default function DashboardPage() {
       {/* Delete confirmation */}
       <Modal
         open={deleteConfirm !== null}
-        onClose={() => { setDeleteConfirm(null); }}
+        onClose={() => {
+          setDeleteConfirm(null);
+        }}
         title="Delete flow"
         footer={
           <>
-            <Button variant="secondary" onClick={() => { setDeleteConfirm(null); }}>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setDeleteConfirm(null);
+              }}
+            >
               Cancel
             </Button>
             <Button

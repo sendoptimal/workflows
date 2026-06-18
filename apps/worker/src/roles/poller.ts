@@ -18,6 +18,7 @@ import { bootRegistry } from '../registry/index.js';
 import { createConnectionLoader, type ConnectionLoaderConfig } from '../lib/connection-loader.js';
 import type { RedisConnection } from '../lib/redis-connection.js';
 import { POLL_QUEUE_NAME, processPollJob, type PollJobData } from '../triggers/poll-processor.js';
+import type { SafeFetch } from '@ncb/sdk';
 
 export interface StartPollerRoleOptions {
   connection: RedisConnection;
@@ -66,7 +67,7 @@ export async function startPollerRole(opts: StartPollerRoleOptions): Promise<Pol
   const runQueue = createRunQueue(opts.connection);
 
   // Build a basic SafeFetch for poll contexts (same as engine's basicSafeFetch)
-  const buildFetch = (): import('@ncb/sdk').SafeFetch => {
+  const buildFetch = (): SafeFetch => {
     return async (url, fetchOpts) => {
       const controller = new AbortController();
       const timeoutMs = fetchOpts?.timeoutMs ?? 30_000;
