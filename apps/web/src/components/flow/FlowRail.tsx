@@ -1,6 +1,7 @@
 'use client';
 
 import { cn } from '../../lib/cn';
+import { humanizeKey } from '../../lib/humanize';
 import type { BranchPathDraft, NodeDraft, TestStatus } from '../../lib/flow-types';
 
 /**
@@ -230,7 +231,7 @@ function StepCard({
         <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
           <span className="truncate">{node.packDisplayName}</span>
           <span className="text-muted-foreground/40">·</span>
-          <span className="truncate font-mono text-[10px]">{node.unitKey}</span>
+          <span className="truncate">{humanizeKey(node.unitKey)}</span>
         </div>
         {/* Status line */}
         <div className="mt-1 flex items-center gap-2">

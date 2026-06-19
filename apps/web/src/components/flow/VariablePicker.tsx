@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import { cn } from '../../lib/cn';
 import { flattenPaths, formatToken, previewValue } from '../../lib/expression';
+import { humanizeKey } from '../../lib/humanize';
 import type { NodeDraft, TestSample } from '../../lib/flow-types';
 
 interface VariablePickerProps {
@@ -223,13 +224,15 @@ function FieldRow({
   onPick: (token: string) => void;
   onClose: () => void;
 }) {
-  const leaf = path ? path.split('.').pop()! : 'output';
+  const rawLeaf = path ? path.split('.').pop()! : 'output';
+  // Show a friendly label (e.g. "Spreadsheet ID"); the inserted token stays exact.
+  const leaf = path ? humanizeKey(rawLeaf) : 'Output';
   const preview = previewValue(value);
 
   return (
     <button
       type="button"
-      title={token}
+      title={path || 'output'}
       onClick={() => {
         onPick(token);
         onClose();

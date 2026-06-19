@@ -9,9 +9,19 @@ export const filter = defineUnit({
   category: 'control',
   version: 1,
   inputs: z.object({
-    left: z.unknown(),
-    op: z.enum(['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'contains', 'exists']),
-    right: z.unknown().optional(),
+    left: z.unknown().meta({
+      title: 'Value to Check',
+      description: 'The value the run looks at when deciding whether to continue.',
+    }),
+    op: z.enum(['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'contains', 'exists']).meta({
+      title: 'Condition',
+      description:
+        'How to compare the value: equals, not equals, greater/less than, contains, or simply exists.',
+    }),
+    right: z.unknown().optional().meta({
+      title: 'Compare Against',
+      description: 'The value to compare with (not needed when the condition is "exists").',
+    }),
   }),
   outputs: z.object({ passed: z.boolean() }),
   // eslint-disable-next-line @typescript-eslint/require-await
@@ -71,7 +81,12 @@ export const setVars = defineUnit({
   displayName: 'Set variables',
   category: 'control',
   version: 1,
-  inputs: z.object({ values: z.record(z.string(), z.unknown()) }),
+  inputs: z.object({
+    values: z.record(z.string(), z.unknown()).meta({
+      title: 'Variables to Set',
+      description: 'Name-and-value pairs you want to save for use in later steps of this run.',
+    }),
+  }),
   outputs: z.object({ values: z.record(z.string(), z.unknown()) }),
   // eslint-disable-next-line @typescript-eslint/require-await
   run: async (ctx) => ({ values: ctx.inputs.values }),
@@ -82,7 +97,13 @@ export const delay = defineUnit({
   displayName: 'Delay',
   category: 'control',
   version: 1,
-  inputs: z.object({ ms: z.number().int().nonnegative().max(60_000) }),
+  inputs: z.object({
+    ms: z.number().int().nonnegative().max(60_000).meta({
+      title: 'Wait Time (milliseconds)',
+      description:
+        'How long to pause before continuing, in milliseconds (1000 = 1 second). Up to 60,000 (1 minute).',
+    }),
+  }),
   outputs: z.object({ delayedMs: z.number().int().nonnegative() }),
   run: async (ctx) => {
     const start = Date.now();
@@ -119,7 +140,11 @@ export const branch = defineUnit({
   category: 'control',
   version: 1,
   inputs: z.object({
-    value: z.unknown().describe('Left-hand value to evaluate'),
+    value: z.unknown().meta({
+      title: 'Value to Check',
+      description:
+        'The value to test. Use a template like {{steps.1.output.status}} to pull it from an earlier step.',
+    }),
     operator: z
       .enum([
         'equals',
@@ -130,11 +155,15 @@ export const branch = defineUnit({
         'is_empty',
         'is_not_empty',
       ])
-      .describe('Comparison operator'),
-    compareTo: z
-      .unknown()
-      .optional()
-      .describe('Right-hand value (not needed for is_empty / is_not_empty)'),
+      .meta({
+        title: 'Condition',
+        description:
+          'How to test the value: equals, does not equal, greater/less than, contains, is empty, or is not empty.',
+      }),
+    compareTo: z.unknown().optional().meta({
+      title: 'Compare Against',
+      description: 'The value to compare with (not needed for "is empty" or "is not empty").',
+    }),
   }),
   outputs: z.object({ result: z.enum(['true', 'false']).describe('Which path the branch took') }),
   // eslint-disable-next-line @typescript-eslint/require-await
@@ -194,17 +223,51 @@ export const router = defineUnit({
   category: 'control',
   version: 1,
   inputs: z.object({
-    value: z.unknown().describe('The value to match against each case'),
-    case_1_label: z.string().optional().describe('Label for case 1 (used as route name)'),
-    case_1_value: z.unknown().optional().describe('Value that triggers case 1'),
-    case_2_label: z.string().optional().describe('Label for case 2'),
-    case_2_value: z.unknown().optional(),
-    case_3_label: z.string().optional().describe('Label for case 3'),
-    case_3_value: z.unknown().optional(),
-    case_4_label: z.string().optional().describe('Label for case 4'),
-    case_4_value: z.unknown().optional(),
-    case_5_label: z.string().optional().describe('Label for case 5'),
-    case_5_value: z.unknown().optional(),
+    value: z.unknown().meta({
+      title: 'Value to Route On',
+      description:
+        'The value that is matched against each path below to decide where the run goes.',
+    }),
+    case_1_label: z.string().optional().meta({
+      title: 'Path 1 Name',
+      description: 'A friendly name for the first path (this name becomes the chosen route).',
+    }),
+    case_1_value: z.unknown().optional().meta({
+      title: 'Path 1 Match Value',
+      description: 'Take Path 1 when the value above equals this.',
+    }),
+    case_2_label: z.string().optional().meta({
+      title: 'Path 2 Name',
+      description: 'A friendly name for the second path.',
+    }),
+    case_2_value: z.unknown().optional().meta({
+      title: 'Path 2 Match Value',
+      description: 'Take Path 2 when the value above equals this.',
+    }),
+    case_3_label: z.string().optional().meta({
+      title: 'Path 3 Name',
+      description: 'A friendly name for the third path.',
+    }),
+    case_3_value: z.unknown().optional().meta({
+      title: 'Path 3 Match Value',
+      description: 'Take Path 3 when the value above equals this.',
+    }),
+    case_4_label: z.string().optional().meta({
+      title: 'Path 4 Name',
+      description: 'A friendly name for the fourth path.',
+    }),
+    case_4_value: z.unknown().optional().meta({
+      title: 'Path 4 Match Value',
+      description: 'Take Path 4 when the value above equals this.',
+    }),
+    case_5_label: z.string().optional().meta({
+      title: 'Path 5 Name',
+      description: 'A friendly name for the fifth path.',
+    }),
+    case_5_value: z.unknown().optional().meta({
+      title: 'Path 5 Match Value',
+      description: 'Take Path 5 when the value above equals this.',
+    }),
   }),
   outputs: z.object({
     route: z.string().describe('The label of the matched case, or "default" if none matched'),

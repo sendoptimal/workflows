@@ -1,12 +1,27 @@
 import { z } from 'zod';
 import { defineUnit, type SafeFetch, type SafeFetchOptions } from '@ncb/sdk';
 
-const headersSchema = z.record(z.string(), z.string()).optional();
-const querySchema = z.record(z.string(), z.string()).optional();
-const bodySchema = z.union([z.string(), z.record(z.string(), z.unknown())]).optional();
+const headersSchema = z.record(z.string(), z.string()).optional().meta({
+  title: 'Headers',
+  description: 'Optional HTTP headers to send with the request, as name/value pairs',
+});
+const querySchema = z.record(z.string(), z.string()).optional().meta({
+  title: 'Query Parameters',
+  description: 'Optional values appended to the URL as ?name=value pairs',
+});
+const bodySchema = z
+  .union([z.string(), z.record(z.string(), z.unknown())])
+  .optional()
+  .meta({
+    title: 'Request Body',
+    description: 'Data to send in the request. Provide raw text or a JSON object',
+  });
 // Cap matches the platform SafeFetch egress ceiling (120s) so a declared value
 // is honored exactly — never silently clamped to a smaller number at runtime.
-const timeoutSchema = z.number().int().positive().max(120_000).default(30_000);
+const timeoutSchema = z.number().int().positive().max(120_000).default(30_000).meta({
+  title: 'Timeout (ms)',
+  description: 'How long to wait for a response before giving up, in milliseconds',
+});
 
 const outputs = z.object({
   status: z.number().int(),
@@ -70,8 +85,14 @@ export const httpRequest = defineUnit({
   category: 'developer',
   version: 1,
   inputs: z.object({
-    url: z.string().url(),
-    method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD']).default('GET'),
+    url: z
+      .string()
+      .url()
+      .meta({ title: 'URL', description: 'The full web address to send the request to' }),
+    method: z
+      .enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD'])
+      .default('GET')
+      .meta({ title: 'Method', description: 'The HTTP method to use for the request' }),
     headers: headersSchema,
     query: querySchema,
     body: bodySchema,
@@ -99,7 +120,10 @@ export const httpGet = defineUnit({
   // unit owns this default; a flow author can still override it per node.
   retry: { maxAttempts: 3, backoffMs: 500 },
   inputs: z.object({
-    url: z.string().url(),
+    url: z
+      .string()
+      .url()
+      .meta({ title: 'URL', description: 'The full web address to send the request to' }),
     headers: headersSchema,
     query: querySchema,
     timeoutMs: timeoutSchema,
@@ -117,7 +141,10 @@ export const httpPost = defineUnit({
   category: 'developer',
   version: 1,
   inputs: z.object({
-    url: z.string().url(),
+    url: z
+      .string()
+      .url()
+      .meta({ title: 'URL', description: 'The full web address to send the request to' }),
     body: bodySchema,
     headers: headersSchema,
     timeoutMs: timeoutSchema,

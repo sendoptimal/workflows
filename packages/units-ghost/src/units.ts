@@ -23,10 +23,22 @@ export const createMember = defineUnit({
   version: 1,
   auth: { type: 'adminApi', required: true },
   inputs: z.object({
-    email: z.string().email(),
-    name: z.string().optional(),
-    note: z.string().optional(),
-    labels: z.array(z.string()).optional().describe('Label names to attach to the member.'),
+    email: z.string().email().meta({
+      title: 'Email',
+      description: "The member's email address.",
+    }),
+    name: z.string().optional().meta({
+      title: 'Name',
+      description: "The member's full name.",
+    }),
+    note: z.string().optional().meta({
+      title: 'Note',
+      description: 'An internal note about this member (not shown to the member).',
+    }),
+    labels: z.array(z.string()).optional().meta({
+      title: 'Labels',
+      description: 'Label names to attach to the member.',
+    }),
   }),
   outputs: z.unknown(),
   run: async (ctx) => {
@@ -54,11 +66,26 @@ export const updateMember = defineUnit({
   version: 1,
   auth: { type: 'adminApi', required: true },
   inputs: z.object({
-    memberId: z.string().describe('The member id to update.'),
-    email: z.string().email().optional(),
-    name: z.string().optional(),
-    note: z.string().optional(),
-    labels: z.array(z.string()).optional(),
+    memberId: z.string().meta({
+      title: 'Member',
+      description: 'The unique ID of the member to update.',
+    }),
+    email: z.string().email().optional().meta({
+      title: 'Email',
+      description: "The member's new email address.",
+    }),
+    name: z.string().optional().meta({
+      title: 'Name',
+      description: "The member's full name.",
+    }),
+    note: z.string().optional().meta({
+      title: 'Note',
+      description: 'An internal note about this member (not shown to the member).',
+    }),
+    labels: z.array(z.string()).optional().meta({
+      title: 'Labels',
+      description: 'Label names to attach to the member.',
+    }),
   }),
   outputs: z.unknown(),
   run: async (ctx) => {
@@ -87,7 +114,12 @@ export const getMember = defineUnit({
   version: 1,
   auth: { type: 'adminApi', required: true },
   retry: { maxAttempts: 3, backoffMs: 250 },
-  inputs: z.object({ memberId: z.string() }),
+  inputs: z.object({
+    memberId: z.string().meta({
+      title: 'Member',
+      description: 'The unique ID of the member to retrieve.',
+    }),
+  }),
   outputs: z.unknown(),
   run: async (ctx) => {
     const { token, base } = adminCreds(ctx.connection);
@@ -106,7 +138,12 @@ export const listMembers = defineUnit({
   version: 1,
   auth: { type: 'adminApi', required: true },
   retry: { maxAttempts: 3, backoffMs: 250 },
-  inputs: z.object({ limit: z.number().int().min(1).max(100).default(15) }),
+  inputs: z.object({
+    limit: z.number().int().min(1).max(100).default(15).meta({
+      title: 'Limit',
+      description: 'Maximum number of members to return (1–100).',
+    }),
+  }),
   outputs: z.unknown(),
   run: async (ctx) => {
     const { token, base } = adminCreds(ctx.connection);
@@ -128,12 +165,30 @@ export const createPost = defineUnit({
   version: 1,
   auth: { type: 'adminApi', required: true },
   inputs: z.object({
-    title: z.string(),
-    html: z.string().optional().describe('Post body as HTML.'),
-    status: z.enum(['draft', 'published', 'scheduled']).default('draft'),
-    tags: z.array(z.string()).optional().describe('Tag names to attach.'),
-    excerpt: z.string().optional(),
-    featured: z.boolean().default(false),
+    title: z.string().meta({
+      title: 'Title',
+      description: 'The headline of the post.',
+    }),
+    html: z.string().optional().meta({
+      title: 'Content (HTML)',
+      description: 'The body of the post, written as HTML.',
+    }),
+    status: z.enum(['draft', 'published', 'scheduled']).default('draft').meta({
+      title: 'Status',
+      description: 'Whether to save as a draft, publish immediately, or schedule the post.',
+    }),
+    tags: z.array(z.string()).optional().meta({
+      title: 'Tags',
+      description: 'Tag names to attach to the post.',
+    }),
+    excerpt: z.string().optional().meta({
+      title: 'Excerpt',
+      description: 'A short custom summary shown in previews and listings.',
+    }),
+    featured: z.boolean().default(false).meta({
+      title: 'Featured',
+      description: 'Mark this post as featured.',
+    }),
   }),
   outputs: z.unknown(),
   run: async (ctx) => {
@@ -168,8 +223,14 @@ export const listPosts = defineUnit({
   auth: { type: 'adminApi', required: true },
   retry: { maxAttempts: 3, backoffMs: 250 },
   inputs: z.object({
-    limit: z.number().int().min(1).max(100).default(15),
-    status: z.enum(['all', 'draft', 'published', 'scheduled']).default('all'),
+    limit: z.number().int().min(1).max(100).default(15).meta({
+      title: 'Limit',
+      description: 'Maximum number of posts to return (1–100).',
+    }),
+    status: z.enum(['all', 'draft', 'published', 'scheduled']).default('all').meta({
+      title: 'Status',
+      description: 'Filter posts by status, or choose All to include every status.',
+    }),
   }),
   outputs: z.unknown(),
   run: async (ctx) => {

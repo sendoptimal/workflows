@@ -13,6 +13,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '../../lib/api';
 import { cn } from '../../lib/cn';
 import { isExpression } from '../../lib/expression';
+import { humanizeKey } from '../../lib/humanize';
 import type { JsonSchemaNode, NodeDraft, OptionItem, TestSample } from '../../lib/flow-types';
 import { ExpressionInput } from './ExpressionInput';
 
@@ -135,7 +136,7 @@ function ObjectField({
     >
       {path ? (
         <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-          {schema.title ?? path.split('.').pop()}
+          {schema.title ?? humanizeKey(path.split('.').pop() ?? path)}
         </p>
       ) : null}
       {Object.entries(props).map(([k, child]) => {
@@ -184,7 +185,7 @@ function Field({
   siblingValues,
   dynamicDeps,
 }: FieldProps) {
-  const label = schema.title ?? fieldKey ?? path;
+  const label = schema.title ?? (fieldKey ? humanizeKey(fieldKey) : path);
   const err = errors[path];
 
   // Open key/value map — an object with no fixed properties but free-form
@@ -497,7 +498,7 @@ function ExpressionArrayField({
   errors,
   siblingValues,
 }: FieldProps & { value: unknown }) {
-  const label = schema.title ?? fieldKey ?? path;
+  const label = schema.title ?? (fieldKey ? humanizeKey(fieldKey) : path);
   const err = errors[path];
   const unitRef = useContext(UnitRefContext);
   const arr = Array.isArray(value) ? (value as unknown[]) : [];
@@ -558,7 +559,10 @@ function ExpressionArrayField({
           return (
             <div key={i} className="flex items-start gap-2">
               {colName ? (
-                <span className="mt-[7px] w-28 shrink-0 truncate text-[11px] font-medium text-muted-foreground">
+                <span
+                  title={colName}
+                  className="mt-[7px] w-28 shrink-0 truncate text-[11px] font-medium text-muted-foreground"
+                >
                   {colName}
                 </span>
               ) : (
@@ -632,7 +636,7 @@ function KeyValueField({
   dynamicKeyField,
   dependsOn = {},
 }: FieldProps & { value: unknown; dynamicKeyField?: string; dependsOn?: Record<string, unknown> }) {
-  const label = schema.title ?? fieldKey ?? path;
+  const label = schema.title ?? (fieldKey ? humanizeKey(fieldKey) : path);
   const err = errors[path];
   const unitRef = useContext(UnitRefContext);
   const connectionId = unitRef?.connectionId;

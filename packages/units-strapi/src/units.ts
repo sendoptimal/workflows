@@ -10,7 +10,11 @@ import { z } from 'zod';
 import { defineUnit } from '@ncb/sdk';
 import { strapiCreds, authHeaders } from './strapi.js';
 
-const collection = z.string().min(1).describe('The collection\'s plural API ID, e.g. "articles".');
+const collection = z.string().min(1).meta({
+  title: 'Collection',
+  description:
+    'The collection to work with, given by its plural API ID, e.g. "articles" or "blog-posts".',
+});
 
 export const createEntry = defineUnit({
   key: 'create_entry',
@@ -21,9 +25,10 @@ export const createEntry = defineUnit({
   auth: { type: 'apiToken', required: true },
   inputs: z.object({
     collection,
-    data: z
-      .record(z.string(), z.unknown())
-      .describe('The entry fields, e.g. { "title": "Hello" }.'),
+    data: z.record(z.string(), z.unknown()).meta({
+      title: 'Fields',
+      description: 'The field values for the new entry, e.g. { "title": "Hello", "body": "..." }.',
+    }),
   }),
   outputs: z.unknown(),
   run: async (ctx) => {
@@ -46,8 +51,16 @@ export const updateEntry = defineUnit({
   auth: { type: 'apiToken', required: true },
   inputs: z.object({
     collection,
-    documentId: z.string().describe("The entry's documentId (Strapi v5)."),
-    data: z.record(z.string(), z.unknown()),
+    documentId: z.string().meta({
+      title: 'Entry',
+      description:
+        'The documentId of the entry to update (Strapi v5 identifies entries by this ID).',
+    }),
+    data: z.record(z.string(), z.unknown()).meta({
+      title: 'Fields',
+      description:
+        'The field values to change on the entry. Only the fields you include are updated.',
+    }),
   }),
   outputs: z.unknown(),
   run: async (ctx) => {
@@ -74,8 +87,15 @@ export const getEntry = defineUnit({
   retry: { maxAttempts: 3, backoffMs: 250 },
   inputs: z.object({
     collection,
-    documentId: z.string(),
-    populate: z.string().optional().describe('Relations to populate, e.g. "*" or "author,cover".'),
+    documentId: z.string().meta({
+      title: 'Entry',
+      description:
+        'The documentId of the entry to retrieve (Strapi v5 identifies entries by this ID).',
+    }),
+    populate: z.string().optional().meta({
+      title: 'Populate Relations',
+      description: 'Related data to include in the result, e.g. "*" for all, or "author,cover".',
+    }),
   }),
   outputs: z.unknown(),
   run: async (ctx) => {
@@ -101,14 +121,27 @@ export const findEntries = defineUnit({
   retry: { maxAttempts: 3, backoffMs: 250 },
   inputs: z.object({
     collection,
-    sort: z.string().optional().describe('Sort expression, e.g. "createdAt:desc".'),
-    page: z.number().int().min(1).default(1),
-    pageSize: z.number().int().min(1).max(100).default(25),
-    populate: z.string().optional().describe('Relations to populate, e.g. "*".'),
-    query: z
-      .string()
-      .optional()
-      .describe('Advanced raw query string for filters, e.g. "filters[title][$contains]=hello".'),
+    sort: z.string().optional().meta({
+      title: 'Sort By',
+      description: 'How to order results, e.g. "createdAt:desc" or "title:asc".',
+    }),
+    page: z.number().int().min(1).default(1).meta({
+      title: 'Page',
+      description: 'Which page of results to return, starting at 1.',
+    }),
+    pageSize: z.number().int().min(1).max(100).default(25).meta({
+      title: 'Page Size',
+      description: 'How many entries to return per page (1–100).',
+    }),
+    populate: z.string().optional().meta({
+      title: 'Populate Relations',
+      description: 'Related data to include in each result, e.g. "*" for all relations.',
+    }),
+    query: z.string().optional().meta({
+      title: 'Advanced Filter',
+      description:
+        'An optional raw Strapi query string for filtering, e.g. "filters[title][$contains]=hello".',
+    }),
   }),
   outputs: z.unknown(),
   run: async (ctx) => {
@@ -138,7 +171,11 @@ export const deleteEntry = defineUnit({
   auth: { type: 'apiToken', required: true },
   inputs: z.object({
     collection,
-    documentId: z.string(),
+    documentId: z.string().meta({
+      title: 'Entry',
+      description:
+        'The documentId of the entry to delete (Strapi v5 identifies entries by this ID).',
+    }),
   }),
   outputs: z.object({ deleted: z.boolean(), documentId: z.string() }),
   run: async (ctx) => {

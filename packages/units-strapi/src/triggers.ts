@@ -16,7 +16,7 @@ import { defineTrigger } from '@ncb/sdk';
 
 const withModelFilter = z.object({
   model: z.string().optional().meta({
-    title: 'Content type',
+    title: 'Content Type',
     description:
       'Only fire for this content type (its singular name or uid, e.g. "article"). Leave empty for all.',
   }),

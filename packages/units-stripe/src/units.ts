@@ -33,11 +33,24 @@ export const createCustomer = defineUnit({
   version: 1,
   auth: { type: 'apiKey', required: true },
   inputs: z.object({
-    email: z.string().email().optional(),
-    name: z.string().optional(),
-    description: z.string().optional(),
-    phone: z.string().optional(),
-    metadata: z.record(z.string(), z.string()).optional(),
+    email: z
+      .string()
+      .email()
+      .optional()
+      .meta({ title: 'Email', description: "The customer's email address." }),
+    name: z.string().optional().meta({ title: 'Name', description: "The customer's full name." }),
+    description: z.string().optional().meta({
+      title: 'Description',
+      description: 'An internal note about this customer (not shown to the customer).',
+    }),
+    phone: z
+      .string()
+      .optional()
+      .meta({ title: 'Phone', description: "The customer's phone number." }),
+    metadata: z.record(z.string(), z.string()).optional().meta({
+      title: 'Metadata',
+      description: 'Optional key-value pairs to store extra information on the customer.',
+    }),
   }),
   outputs: z.unknown(),
   run: async (ctx) => {
@@ -66,7 +79,10 @@ export const getCustomer = defineUnit({
   auth: { type: 'apiKey', required: true },
   retry: { maxAttempts: 3, backoffMs: 250 },
   inputs: z.object({
-    customer_id: z.string().describe('Stripe customer id (cus_…).'),
+    customer_id: z.string().meta({
+      title: 'Customer',
+      description: 'The Stripe customer ID, e.g. cus_123. Find it in your Stripe dashboard.',
+    }),
   }),
   outputs: z.unknown(),
   run: async (ctx) => {
@@ -90,16 +106,31 @@ export const createPaymentIntent = defineUnit({
   version: 1,
   auth: { type: 'apiKey', required: true },
   inputs: z.object({
-    amount: z
-      .number()
-      .int()
-      .positive()
-      .describe('Amount in the currency’s smallest unit (e.g. cents).'),
-    currency: z.string().default('usd'),
-    customer: z.string().optional().describe('Customer id (cus_…).'),
-    description: z.string().optional(),
-    receipt_email: z.string().email().optional(),
-    metadata: z.record(z.string(), z.string()).optional(),
+    amount: z.number().int().positive().meta({
+      title: 'Amount',
+      description:
+        'Amount to charge, in the currency’s smallest unit (e.g. 1000 = $10.00 for USD).',
+    }),
+    currency: z.string().default('usd').meta({
+      title: 'Currency',
+      description: 'Three-letter ISO currency code, e.g. usd or eur.',
+    }),
+    customer: z.string().optional().meta({
+      title: 'Customer',
+      description: 'Optional Stripe customer ID to attach this payment to, e.g. cus_123.',
+    }),
+    description: z.string().optional().meta({
+      title: 'Description',
+      description: 'An optional note describing the payment.',
+    }),
+    receipt_email: z.string().email().optional().meta({
+      title: 'Receipt Email',
+      description: 'Email address to send the payment receipt to.',
+    }),
+    metadata: z.record(z.string(), z.string()).optional().meta({
+      title: 'Metadata',
+      description: 'Optional key-value pairs to store extra information on the payment.',
+    }),
   }),
   outputs: z.unknown(),
   run: async (ctx) => {
@@ -129,15 +160,23 @@ export const createRefund = defineUnit({
   auth: { type: 'apiKey', required: true },
   inputs: z
     .object({
-      payment_intent: z.string().optional().describe('PaymentIntent id (pi_…).'),
-      charge: z.string().optional().describe('Charge id (ch_…).'),
-      amount: z
-        .number()
-        .int()
-        .positive()
-        .optional()
-        .describe('Partial amount in smallest unit; omit for full refund.'),
-      reason: z.enum(['duplicate', 'fraudulent', 'requested_by_customer']).optional(),
+      payment_intent: z.string().optional().meta({
+        title: 'Payment Intent',
+        description: 'The PaymentIntent ID to refund, e.g. pi_123. Provide this or a Charge.',
+      }),
+      charge: z.string().optional().meta({
+        title: 'Charge',
+        description: 'The Charge ID to refund, e.g. ch_123. Provide this or a Payment Intent.',
+      }),
+      amount: z.number().int().positive().optional().meta({
+        title: 'Amount',
+        description:
+          'Partial amount to refund, in the currency’s smallest unit. Leave empty for a full refund.',
+      }),
+      reason: z.enum(['duplicate', 'fraudulent', 'requested_by_customer']).optional().meta({
+        title: 'Reason',
+        description: 'Optional reason for the refund.',
+      }),
     })
     .refine((v) => v.payment_intent ?? v.charge, {
       message: 'Provide either payment_intent or charge.',
@@ -168,8 +207,14 @@ export const listCharges = defineUnit({
   auth: { type: 'apiKey', required: true },
   retry: { maxAttempts: 3, backoffMs: 250 },
   inputs: z.object({
-    limit: z.number().int().min(1).max(100).default(10),
-    customer: z.string().optional().describe('Filter to a customer id (cus_…).'),
+    limit: z.number().int().min(1).max(100).default(10).meta({
+      title: 'Limit',
+      description: 'Maximum number of charges to return (1–100).',
+    }),
+    customer: z.string().optional().meta({
+      title: 'Customer',
+      description: 'Optional Stripe customer ID to filter charges by, e.g. cus_123.',
+    }),
   }),
   outputs: z.unknown(),
   run: async (ctx) => {
@@ -192,14 +237,40 @@ export const createCheckoutSession = defineUnit({
   version: 1,
   auth: { type: 'apiKey', required: true },
   inputs: z.object({
-    mode: z.enum(['payment', 'subscription', 'setup']).default('payment'),
-    price: z.string().describe('Price id (price_…) to charge.'),
-    quantity: z.number().int().min(1).default(1),
-    success_url: z.string().url(),
-    cancel_url: z.string().url().optional(),
-    customer: z.string().optional().describe('Existing customer id (cus_…).'),
-    customer_email: z.string().email().optional(),
-    metadata: z.record(z.string(), z.string()).optional(),
+    mode: z.enum(['payment', 'subscription', 'setup']).default('payment').meta({
+      title: 'Mode',
+      description:
+        'Checkout mode: payment (one-time), subscription (recurring), or setup (save a card).',
+    }),
+    price: z.string().meta({
+      title: 'Price',
+      description:
+        'The Stripe price ID to charge, e.g. price_123. Find it in your Stripe dashboard.',
+    }),
+    quantity: z.number().int().min(1).default(1).meta({
+      title: 'Quantity',
+      description: 'How many units of the price to purchase.',
+    }),
+    success_url: z.string().url().meta({
+      title: 'Success URL',
+      description: 'Where to redirect the customer after a successful payment.',
+    }),
+    cancel_url: z.string().url().optional().meta({
+      title: 'Cancel URL',
+      description: 'Where to redirect the customer if they cancel checkout.',
+    }),
+    customer: z.string().optional().meta({
+      title: 'Customer',
+      description: 'Optional existing Stripe customer ID to attach, e.g. cus_123.',
+    }),
+    customer_email: z.string().email().optional().meta({
+      title: 'Customer Email',
+      description: 'Pre-fill the checkout page with this email address.',
+    }),
+    metadata: z.record(z.string(), z.string()).optional().meta({
+      title: 'Metadata',
+      description: 'Optional key-value pairs to store extra information on the session.',
+    }),
   }),
   outputs: z.unknown(),
   run: async (ctx) => {
@@ -232,11 +303,14 @@ export const cancelSubscription = defineUnit({
   version: 1,
   auth: { type: 'apiKey', required: true },
   inputs: z.object({
-    subscription_id: z.string().describe('Subscription id (sub_…).'),
-    at_period_end: z
-      .boolean()
-      .default(false)
-      .describe('If true, cancel at the end of the current billing period instead of now.'),
+    subscription_id: z.string().meta({
+      title: 'Subscription',
+      description: 'The Stripe subscription ID to cancel, e.g. sub_123.',
+    }),
+    at_period_end: z.boolean().default(false).meta({
+      title: 'Cancel At Period End',
+      description: 'If on, cancel at the end of the current billing period instead of immediately.',
+    }),
   }),
   outputs: z.unknown(),
   run: async (ctx) => {

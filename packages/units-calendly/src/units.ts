@@ -63,7 +63,12 @@ export const listEventTypes = defineUnit({
   version: 1,
   auth: { type: 'oauth2', required: true },
   retry: { maxAttempts: 3, backoffMs: 250 },
-  inputs: z.object({ count: z.number().int().min(1).max(100).default(20) }),
+  inputs: z.object({
+    count: z.number().int().min(1).max(100).default(20).meta({
+      title: 'Max Results',
+      description: 'Maximum number of event types to return (1-100).',
+    }),
+  }),
   outputs: z.unknown(),
   run: async (ctx) => {
     const userUri = await currentUserUri(ctx);
@@ -84,10 +89,24 @@ export const listEvents = defineUnit({
   auth: { type: 'oauth2', required: true },
   retry: { maxAttempts: 3, backoffMs: 250 },
   inputs: z.object({
-    count: z.number().int().min(1).max(100).default(20),
-    status: z.enum(['active', 'canceled']).default('active'),
-    min_start_time: z.string().optional().describe('ISO 8601 start time filter'),
-    max_start_time: z.string().optional().describe('ISO 8601 end time filter'),
+    count: z.number().int().min(1).max(100).default(20).meta({
+      title: 'Max Results',
+      description: 'Maximum number of events to return (1-100).',
+    }),
+    status: z.enum(['active', 'canceled']).default('active').meta({
+      title: 'Status',
+      description: 'Only return events with this status.',
+    }),
+    min_start_time: z.string().optional().meta({
+      title: 'Start After',
+      description:
+        'Only include events starting on or after this time (ISO 8601, e.g. 2026-06-19T00:00:00Z).',
+    }),
+    max_start_time: z.string().optional().meta({
+      title: 'Start Before',
+      description:
+        'Only include events starting on or before this time (ISO 8601, e.g. 2026-06-30T00:00:00Z).',
+    }),
   }),
   outputs: z.unknown(),
   run: async (ctx) => {
@@ -115,7 +134,12 @@ export const getEvent = defineUnit({
   version: 1,
   auth: { type: 'oauth2', required: true },
   retry: { maxAttempts: 3, backoffMs: 250 },
-  inputs: z.object({ event_uri: z.string().url().describe('Full Calendly event URI') }),
+  inputs: z.object({
+    event_uri: z.string().url().meta({
+      title: 'Event',
+      description: 'The full Calendly event URL, usually passed in from a trigger.',
+    }),
+  }),
   outputs: z.unknown(),
   run: async (ctx) => {
     const json = await getJson<{ resource: unknown }>(
@@ -136,12 +160,18 @@ export const listInvitees = defineUnit({
   auth: { type: 'oauth2', required: true },
   retry: { maxAttempts: 3, backoffMs: 250 },
   inputs: z.object({
-    event_uri: z
-      .string()
-      .url()
-      .describe('Full Calendly scheduled event URI (usually from a trigger).'),
-    count: z.number().int().min(1).max(100).default(20),
-    status: z.enum(['active', 'canceled']).optional(),
+    event_uri: z.string().url().meta({
+      title: 'Event',
+      description: 'The full Calendly scheduled event URL, usually passed in from a trigger.',
+    }),
+    count: z.number().int().min(1).max(100).default(20).meta({
+      title: 'Max Results',
+      description: 'Maximum number of invitees to return (1-100).',
+    }),
+    status: z.enum(['active', 'canceled']).optional().meta({
+      title: 'Status',
+      description: 'Only return invitees with this status. Leave empty for all.',
+    }),
   }),
   outputs: z.unknown(),
   run: async (ctx) => {
@@ -165,11 +195,14 @@ export const cancelEvent = defineUnit({
   version: 1,
   auth: { type: 'oauth2', required: true },
   inputs: z.object({
-    event_uri: z
-      .string()
-      .url()
-      .describe('Full Calendly scheduled event URI (usually from a trigger).'),
-    reason: z.string().optional().describe('Cancellation reason shown to the invitee.'),
+    event_uri: z.string().url().meta({
+      title: 'Event',
+      description: 'The full Calendly scheduled event URL, usually passed in from a trigger.',
+    }),
+    reason: z.string().optional().meta({
+      title: 'Cancellation Reason',
+      description: 'Optional reason shown to the invitee when the event is canceled.',
+    }),
   }),
   outputs: z.unknown(),
   run: async (ctx) => {
@@ -192,7 +225,10 @@ export const markInviteeNoShow = defineUnit({
   version: 1,
   auth: { type: 'oauth2', required: true },
   inputs: z.object({
-    invitee_uri: z.string().url().describe('Full Calendly invitee URI (usually from a trigger).'),
+    invitee_uri: z.string().url().meta({
+      title: 'Invitee',
+      description: 'The full Calendly invitee URL, usually passed in from a trigger.',
+    }),
   }),
   outputs: z.unknown(),
   run: async (ctx) => {

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { cn } from '../../lib/cn';
 import { parseToken } from '../../lib/expression';
+import { humanizeKey } from '../../lib/humanize';
 import type { NodeDraft, TestSample } from '../../lib/flow-types';
 import { VariablePicker } from './VariablePicker';
 
@@ -39,6 +40,16 @@ export function ExpressionInput({
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   const parsed = parseToken(value);
+
+  // Resolve a `{{ steps.<id>.output.<path> }}` token to a human-friendly chip:
+  // the upstream step's number + name and the humanized leaf field, e.g.
+  // "② Find Spreadsheet › Email" — never the raw node id or dotted path.
+  const tokenIdx = parsed ? upstream.findIndex((n) => n.id === parsed.nodeId) : -1;
+  const tokenStep = tokenIdx >= 0 ? upstream[tokenIdx] : undefined;
+  const tokenStepLabel = tokenStep?.displayName ?? 'Previous step';
+  const tokenFieldLabel = parsed?.path
+    ? humanizeKey(parsed.path.split('.').pop() || parsed.path)
+    : 'Output';
 
   // Click-outside to close picker
   useEffect(() => {
@@ -91,11 +102,21 @@ export function ExpressionInput({
               invalid ? 'border-destructive' : 'border-primary/20',
             )}
           >
-            <span className="rounded bg-primary/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-primary">
-              fx
-            </span>
-            <span className="min-w-0 flex-1 truncate font-mono text-accent-foreground">
-              steps.{parsed.nodeId}.output{parsed.path ? `.${parsed.path}` : ''}
+            {tokenIdx >= 0 ? (
+              <span className="grid h-4 w-4 shrink-0 place-items-center rounded bg-primary/15 text-[10px] font-bold text-primary">
+                {tokenIdx + 1}
+              </span>
+            ) : (
+              <span className="rounded bg-primary/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-primary">
+                fx
+              </span>
+            )}
+            <span
+              className="min-w-0 flex-1 truncate text-accent-foreground"
+              title={`${tokenStepLabel} › ${tokenFieldLabel}`}
+            >
+              <span className="font-medium">{tokenStepLabel}</span>
+              <span className="text-muted-foreground"> › {tokenFieldLabel}</span>
             </span>
             <button
               type="button"

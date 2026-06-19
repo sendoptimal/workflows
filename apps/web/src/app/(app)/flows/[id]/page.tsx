@@ -9,6 +9,7 @@ import { Button } from '../../../../components/ui/Button';
 import { Skeleton } from '../../../../components/ui/Card';
 import { useToast } from '../../../../components/ui/Toast';
 import { cn } from '../../../../lib/cn';
+import { humanizeKey } from '../../../../lib/humanize';
 import { Play, Trash2 } from 'lucide-react';
 import { Modal } from '../../../../components/ui/Modal';
 import { FlowRail } from '../../../../components/flow/FlowRail';
@@ -896,8 +897,8 @@ function graphNodeToDraft(sn: SerializedGraphNode): NodeDraft {
     packVersion: sn.packVersion,
     unitKey: sn.unitKey,
     unitVersion: sn.unitVersion,
-    displayName: sn.displayName ?? sn.unitKey,
-    packDisplayName: sn.packKey,
+    displayName: sn.displayName ?? humanizeKey(sn.unitKey),
+    packDisplayName: humanizeKey(sn.packKey),
     category: sn.category ?? 'action',
     inputs: sn.inputs,
     connectionId: sn.connectionId,

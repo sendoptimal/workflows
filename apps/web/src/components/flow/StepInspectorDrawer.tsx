@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Check, ChevronDown, Info, Repeat } from 'lucide-react';
 import { api } from '../../lib/api';
 import { cn } from '../../lib/cn';
+import { humanizeKey } from '../../lib/humanize';
 import { Drawer } from '../ui/Drawer';
 import type {
   JsonSchemaNode,
@@ -894,7 +895,9 @@ function TriggerTestInfo({
                 key={key}
                 className="flex items-center gap-2 rounded-md border border-border bg-muted/50 px-2.5 py-1.5"
               >
-                <code className="text-[11px] font-medium text-primary">{key}</code>
+                <span className="text-[11px] font-medium text-primary">
+                  {schema.title ?? humanizeKey(key)}
+                </span>
                 <span className="text-[10px] text-muted-foreground">{schema.type ?? 'any'}</span>
               </div>
             ))}
