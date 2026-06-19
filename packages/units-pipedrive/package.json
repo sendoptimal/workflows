@@ -1,8 +1,8 @@
 {
   "name": "@ncb/units-pipedrive",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
-  "description": "Pipedrive CRM unit pack: OAuth2, deals, persons, organizations, activities.",
+  "description": "Pipedrive CRM unit pack: OAuth2, webhook triggers across deals/persons/orgs/activities/leads/projects, and full deal/person/org/activity/lead/product/project/note actions + searches.",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

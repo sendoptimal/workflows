@@ -2,7 +2,7 @@
   "name": "@ncb/units-mailgun",
   "version": "0.1.0",
   "private": true,
-  "description": "Mailgun unit pack: API-key (Basic) auth, send email action, delivery/open/click/bounce event webhook triggers.",
+  "description": "Mailgun unit pack: API-key (Basic) auth; send email, single + bulk email validation, mailing-list actions; delivery/open/click/bounce/complaint/unsubscribe event webhook triggers + new-mailing-list polling trigger.",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

@@ -20,6 +20,7 @@ import { z } from 'zod';
 import { defineTrigger } from '@ncb/sdk';
 import type { TriggerSampleContext, WebhookLifecycleContext, WebhookRegistration } from '@ncb/sdk';
 import { adminCreds, adminHeaders, type GhostConnection } from './ghost.js';
+import { memberSample, pageSample, postSample, tagSample } from './schemas.js';
 
 // ─── Webhook lifecycle ──────────────────────────────────────────────────────
 
@@ -89,6 +90,7 @@ function webhookTrigger(args: {
   displayName: string;
   description: string;
   event: string;
+  sampleSchema: z.ZodTypeAny;
   samples?: () => (ctx: TriggerSampleContext<GhostConnection>) => Promise<unknown[]>;
 }) {
   return defineTrigger<z.ZodTypeAny, GhostConnection>({
@@ -100,7 +102,7 @@ function webhookTrigger(args: {
     register: makeRegister(args.event),
     unregister,
     ...(args.samples ? { fetchSamples: args.samples() } : {}),
-    sampleSchema: z.unknown(),
+    sampleSchema: args.sampleSchema,
   });
 }
 
@@ -111,6 +113,16 @@ export const postPublished = webhookTrigger({
   displayName: 'Post Published',
   description: 'Triggers when a post is published.',
   event: 'post.published',
+  sampleSchema: postSample,
+  samples: () => makeSamples('posts', 'post'),
+});
+
+export const postScheduled = webhookTrigger({
+  key: 'post_scheduled',
+  displayName: 'Post Scheduled',
+  description: 'Triggers when a post is scheduled for publication.',
+  event: 'post.scheduled',
+  sampleSchema: postSample,
   samples: () => makeSamples('posts', 'post'),
 });
 
@@ -119,6 +131,7 @@ export const postCreated = webhookTrigger({
   displayName: 'Post Created',
   description: 'Triggers when a post is created (any status).',
   event: 'post.added',
+  sampleSchema: postSample,
   samples: () => makeSamples('posts', 'post'),
 });
 
@@ -127,6 +140,7 @@ export const postUpdated = webhookTrigger({
   displayName: 'Published Post Updated',
   description: 'Triggers when an already-published post is edited.',
   event: 'post.published.edited',
+  sampleSchema: postSample,
   samples: () => makeSamples('posts', 'post'),
 });
 
@@ -135,6 +149,7 @@ export const postDeleted = webhookTrigger({
   displayName: 'Post Deleted',
   description: 'Triggers when a post is deleted.',
   event: 'post.deleted',
+  sampleSchema: postSample,
   samples: () => makeSamples('posts', 'post'),
 });
 
@@ -143,6 +158,7 @@ export const pagePublished = webhookTrigger({
   displayName: 'Page Published',
   description: 'Triggers when a page is published.',
   event: 'page.published',
+  sampleSchema: pageSample,
   samples: () => makeSamples('pages', 'page'),
 });
 
@@ -151,6 +167,7 @@ export const memberCreated = webhookTrigger({
   displayName: 'Member Created',
   description: 'Triggers when a new member signs up or is added.',
   event: 'member.added',
+  sampleSchema: memberSample,
   samples: () => makeSamples('members', 'member'),
 });
 
@@ -159,6 +176,7 @@ export const memberUpdated = webhookTrigger({
   displayName: 'Member Updated',
   description: 'Triggers when a member is updated.',
   event: 'member.edited',
+  sampleSchema: memberSample,
   samples: () => makeSamples('members', 'member'),
 });
 
@@ -167,6 +185,7 @@ export const memberDeleted = webhookTrigger({
   displayName: 'Member Deleted',
   description: 'Triggers when a member is deleted.',
   event: 'member.deleted',
+  sampleSchema: memberSample,
   samples: () => makeSamples('members', 'member'),
 });
 
@@ -175,6 +194,7 @@ export const tagCreated = webhookTrigger({
   displayName: 'Tag Created',
   description: 'Triggers when a tag is created.',
   event: 'tag.added',
+  sampleSchema: tagSample,
   samples: () => makeSamples('tags', 'tag'),
 });
 
@@ -183,10 +203,12 @@ export const siteChanged = webhookTrigger({
   displayName: 'Site Changed',
   description: 'Triggers when site content changes (e.g. a rebuild signal).',
   event: 'site.changed',
+  sampleSchema: z.unknown(),
 });
 
 export const ghostTriggers = [
   postPublished,
+  postScheduled,
   postCreated,
   postUpdated,
   postDeleted,

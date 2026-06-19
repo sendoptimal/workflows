@@ -15,7 +15,8 @@
  * token to refresh and nothing for the worker's OAuth refresh to manage.
  */
 import { createHmac } from 'node:crypto';
-import { requireConnectionField } from '@ncb/sdk';
+import { assertOk, requireConnectionField } from '@ncb/sdk';
+import type { SafeFetchResponse } from '@ncb/sdk';
 
 /** Ghost API version header value. Ghost serves older majors with a deprecation
  * warning rather than failing, so pinning the current major is safe. */
@@ -88,4 +89,29 @@ export function adminHeaders(token: string, json = true): Record<string, string>
   };
   if (json) headers['Content-Type'] = 'application/json';
   return headers;
+}
+
+/**
+ * Assert a 2xx then parse the JSON body. The engine only auto-throws on 401, so
+ * without this a 4xx/5xx error body would be returned as the unit's "output"
+ * (a silent success). `assertOk` turns it into a clean, user-facing error that
+ * names Ghost, the HTTP status, and Ghost's own message. See
+ * [[unit-pack-conventions]].
+ */
+export async function readJson<T = unknown>(res: SafeFetchResponse, action: string): Promise<T> {
+  await assertOk(res, { provider: 'Ghost', action });
+  return res.json<T>();
+}
+
+/**
+ * Ghost wraps resources in a single-element array envelope, e.g.
+ * `{ members: [ {...} ] }`. Unwrap to the resource itself so downstream steps
+ * map `{{ steps.x.output.id }}` instead of `…output.members[0].id`.
+ */
+export function firstOf<T>(body: Record<string, unknown>, key: string): T {
+  const arr = body[key];
+  if (!Array.isArray(arr) || arr.length === 0) {
+    throw new Error(`Ghost returned no ${key.replace(/s$/, '')} in the response.`);
+  }
+  return arr[0] as T;
 }

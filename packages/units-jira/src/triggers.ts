@@ -225,4 +225,105 @@ export const newComment = defineTrigger<typeof commentSampleSchema>({
   fetchSamples: (ctx) => searchComments(ctx, ctx.nodeInputs, 3),
 });
 
-export const jiraTriggers = [newIssue, updatedIssue, statusChanged, newComment] as const;
+// ─── New-entity triggers (project / issue type / priority) ───────────────────
+//
+// These resources carry no "created" timestamp, but their numeric ids increase
+// monotonically, so we watermark on the max id seen: the first poll baselines
+// (emits nothing) and later polls emit only ids greater than the cursor.
+// dedupeKey returns the id as a backstop.
+
+const projectSchema = z.object({ id: z.string(), key: z.string(), name: z.string() });
+const namedSchema = z.object({ id: z.string(), name: z.string() });
+
+/** Watermark a list of {id} entities on the max numeric id. */
+export function pollNewById<T extends { id: string }>(
+  items: T[],
+  cursor: string | null,
+): PollResult<T> {
+  const num = (e: T) => Number(e.id) || 0;
+  const maxId = items.reduce((m, e) => Math.max(m, num(e)), 0);
+  if (cursor === null) return { items: [], nextCursor: String(maxId) };
+  const cur = Number(cursor) || 0;
+  const fresh = items.filter((e) => num(e) > cur).sort((a, b) => num(a) - num(b));
+  return { items: fresh, nextCursor: String(Math.max(cur, maxId)) };
+}
+
+async function fetchProjects(ctx: {
+  connection: unknown;
+  fetch: PollContext['fetch'];
+}): Promise<z.infer<typeof projectSchema>[]> {
+  const { cloudId } = await fetchSite(ctx);
+  const res = await jiraApi(ctx, cloudId, '/rest/api/3/project/search', {
+    query: { maxResults: '50', orderBy: '-key' },
+  });
+  const body = await res.json<{ values?: { id?: string; key?: string; name?: string }[] }>();
+  return (body.values ?? []).map((p) => ({ id: p.id ?? '', key: p.key ?? '', name: p.name ?? '' }));
+}
+
+async function fetchIssueTypes(ctx: {
+  connection: unknown;
+  fetch: PollContext['fetch'];
+}): Promise<z.infer<typeof namedSchema>[]> {
+  const { cloudId } = await fetchSite(ctx);
+  const res = await jiraApi(ctx, cloudId, '/rest/api/3/issuetype');
+  const body = await res.json<{ id?: string; name?: string }[]>();
+  return (body ?? []).map((t) => ({ id: t.id ?? '', name: t.name ?? '' }));
+}
+
+async function fetchPriorities(ctx: {
+  connection: unknown;
+  fetch: PollContext['fetch'];
+}): Promise<z.infer<typeof namedSchema>[]> {
+  const { cloudId } = await fetchSite(ctx);
+  const res = await jiraApi(ctx, cloudId, '/rest/api/3/priority/search', {
+    query: { maxResults: '100' },
+  });
+  const body = await res.json<{ values?: { id?: string; name?: string }[] }>();
+  return (body.values ?? []).map((p) => ({ id: p.id ?? '', name: p.name ?? '' }));
+}
+
+export const newProject = defineTrigger<typeof projectSchema>({
+  key: 'new_project',
+  displayName: 'New Project',
+  description: 'Fires when a new project is created.',
+  type: 'polling',
+  setupEventLabel: 'Trigger',
+  sampleSchema: projectSchema,
+  dedupeKey: (p) => p.id,
+  poll: async (ctx) => pollNewById(await fetchProjects(ctx), ctx.cursor),
+  fetchSamples: async (ctx) => (await fetchProjects(ctx)).slice(0, 3),
+});
+
+export const newIssueType = defineTrigger<typeof namedSchema>({
+  key: 'new_issue_type',
+  displayName: 'New Issue Type',
+  description: 'Fires when a new issue type is added.',
+  type: 'polling',
+  setupEventLabel: 'Trigger',
+  sampleSchema: namedSchema,
+  dedupeKey: (t) => t.id,
+  poll: async (ctx) => pollNewById(await fetchIssueTypes(ctx), ctx.cursor),
+  fetchSamples: async (ctx) => (await fetchIssueTypes(ctx)).slice(0, 3),
+});
+
+export const newPriority = defineTrigger<typeof namedSchema>({
+  key: 'new_priority',
+  displayName: 'New Priority',
+  description: 'Fires when a new priority is added.',
+  type: 'polling',
+  setupEventLabel: 'Trigger',
+  sampleSchema: namedSchema,
+  dedupeKey: (p) => p.id,
+  poll: async (ctx) => pollNewById(await fetchPriorities(ctx), ctx.cursor),
+  fetchSamples: async (ctx) => (await fetchPriorities(ctx)).slice(0, 3),
+});
+
+export const jiraTriggers = [
+  newIssue,
+  updatedIssue,
+  statusChanged,
+  newComment,
+  newProject,
+  newIssueType,
+  newPriority,
+] as const;

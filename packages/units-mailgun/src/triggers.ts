@@ -25,6 +25,8 @@ import { z } from 'zod';
 import { assertOk, defineTrigger, getConnectionField, verifyHmacSha256 } from '@ncb/sdk';
 import type {
   FieldsConnection,
+  PollContext,
+  PollResult,
   TriggerSampleContext,
   WebhookLifecycleContext,
   WebhookRegistration,
@@ -310,6 +312,76 @@ export const unsubscribed = webhookTrigger({
   eventType: 'unsubscribed',
 });
 
+// ─── New Mailing List (polling) ─────────────────────────────────────────────
+//
+// Mailgun has no webhook for mailing-list creation, so this is a polling
+// trigger (the same path Zapier's "New List" uses). We page the account's
+// lists, key freshness off `created_at`, and persist the newest seen timestamp
+// as the cursor. The platform also dedupes on `address`, so a list never fires
+// twice even if `created_at` is missing/unparseable on some accounts.
+
+interface RawList {
+  address: string;
+  name?: string;
+  description?: string;
+  access_level?: string;
+  created_at?: string;
+  members_count?: number;
+}
+
+const listSampleSchema = z.object({
+  address: z.string(),
+  name: z.string().optional(),
+  description: z.string().optional(),
+  access_level: z.string().optional(),
+  created_at: z.string().optional(),
+  members_count: z.number().optional(),
+});
+
+/** Parse a Mailgun RFC-2822 date string to epoch ms; non-parseable → 0. */
+function listStamp(list: RawList): number {
+  const t = Date.parse(list.created_at ?? '');
+  return Number.isNaN(t) ? 0 : t;
+}
+
+async function fetchLists(
+  ctx: { connection: MailgunConnection; fetch: PollContext<MailgunConnection>['fetch'] },
+  limit: number,
+): Promise<RawList[]> {
+  const res = await ctx.fetch(`${baseUrl(ctx.connection)}/v3/lists/pages?limit=${String(limit)}`, {
+    headers: { Authorization: authHeader(ctx.connection) },
+  });
+  await assertOk(res, { provider: 'Mailgun', action: 'list mailing lists', hint: mailgunHint });
+  const body = await res.json<{ items?: RawList[] }>();
+  return body.items ?? [];
+}
+
+async function pollLists(
+  ctx: PollContext<MailgunConnection>,
+): Promise<PollResult<z.infer<typeof listSampleSchema>>> {
+  const lists = await fetchLists(ctx, 100);
+  const maxStamp = lists.reduce((m, l) => Math.max(m, listStamp(l)), 0);
+  // First poll establishes the baseline without emitting historical lists.
+  if (ctx.cursor === null) return { items: [], nextCursor: String(maxStamp) };
+  const cursorMs = Number(ctx.cursor) || 0;
+  const fresh = lists
+    .filter((l) => listStamp(l) > cursorMs)
+    .sort((a, b) => listStamp(a) - listStamp(b));
+  return { items: fresh, nextCursor: String(Math.max(cursorMs, maxStamp)) };
+}
+
+export const newMailingList = defineTrigger<typeof listSampleSchema, MailgunConnection>({
+  key: 'new_mailing_list',
+  displayName: 'New Mailing List',
+  description: 'Fires when a new mailing list is added to your Mailgun account.',
+  type: 'polling',
+  setupEventLabel: 'Trigger',
+  sampleSchema: listSampleSchema,
+  dedupeKey: (list) => list.address,
+  poll: pollLists,
+  fetchSamples: (ctx) => fetchLists(ctx, 3),
+});
+
 export const mailgunTriggers = [
   emailDelivered,
   emailOpened,
@@ -318,4 +390,5 @@ export const mailgunTriggers = [
   emailDeferred,
   spamComplaint,
   unsubscribed,
+  newMailingList,
 ] as const;

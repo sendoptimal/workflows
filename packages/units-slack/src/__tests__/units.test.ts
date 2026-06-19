@@ -1,7 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import type { SafeFetchResponse } from '@ncb/sdk';
 import { messagePayload } from '../slack.js';
-import { postMessage, sendWebhook } from '../units.js';
+import {
+  postMessage,
+  sendWebhook,
+  deleteMessage,
+  scheduleMessage,
+  findUserByEmail,
+} from '../units.js';
 
 /** Build a SafeFetchResponse-shaped object from a JSON or text body. */
 function jsonRes(status: number, body: unknown): SafeFetchResponse {
@@ -76,6 +82,61 @@ describe('post_message (Web API)', () => {
     await expect(postMessage.run(ctx as Parameters<typeof postMessage.run>[0])).rejects.toThrow(
       /text message or Block Kit blocks/,
     );
+  });
+});
+
+describe('delete_message / schedule_message (Web API)', () => {
+  const conn = { kind: 'apikey', fields: { botToken: 'xoxb-test-token' } };
+
+  it('deletes via chat.delete', async () => {
+    const { ctx, calls } = makeCtx({ channel: 'C1', ts: '1.2' }, conn, () =>
+      jsonRes(200, { ok: true, channel: 'C1', ts: '1.2' }),
+    );
+    const out = await deleteMessage.run(ctx as Parameters<typeof deleteMessage.run>[0]);
+    expect(out).toEqual({ ok: true, channel: 'C1', ts: '1.2' });
+    expect(calls[0]?.url).toBe('https://slack.com/api/chat.delete');
+  });
+
+  it('schedules via chat.scheduleMessage and returns the scheduled id', async () => {
+    const { ctx, calls } = makeCtx(
+      { channel: 'C1', text: 'later', post_at: 4102444800 },
+      conn,
+      () =>
+        jsonRes(200, {
+          ok: true,
+          channel: 'C1',
+          scheduled_message_id: 'Q1',
+          post_at: '4102444800',
+        }),
+    );
+    const out = await scheduleMessage.run(ctx as Parameters<typeof scheduleMessage.run>[0]);
+    expect(out).toMatchObject({ ok: true, channel: 'C1', scheduled_message_id: 'Q1' });
+    expect(calls[0]?.url).toBe('https://slack.com/api/chat.scheduleMessage');
+    expect(JSON.parse(calls[0]?.body ?? '{}')).toMatchObject({
+      channel: 'C1',
+      post_at: 4102444800,
+      text: 'later',
+    });
+  });
+});
+
+describe('find_user_by_email', () => {
+  const conn = { kind: 'apikey', fields: { botToken: 'xoxb-test-token' } };
+
+  it('returns found:false on users_not_found instead of throwing', async () => {
+    const { ctx } = makeCtx({ email: 'nobody@example.com' }, conn, () =>
+      jsonRes(200, { ok: false, error: 'users_not_found' }),
+    );
+    const out = await findUserByEmail.run(ctx as Parameters<typeof findUserByEmail.run>[0]);
+    expect(out).toEqual({ found: false, user: null });
+  });
+
+  it('returns the user when matched', async () => {
+    const { ctx } = makeCtx({ email: 'a@b.com' }, conn, () =>
+      jsonRes(200, { ok: true, user: { id: 'U1', name: 'amy' } }),
+    );
+    const out = await findUserByEmail.run(ctx as Parameters<typeof findUserByEmail.run>[0]);
+    expect(out).toEqual({ found: true, user: { id: 'U1', name: 'amy' } });
   });
 });
 

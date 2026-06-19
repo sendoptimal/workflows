@@ -11,8 +11,19 @@ export const pipedriveOAuth = defineOAuth2Provider({
   tokenUrl: 'https://oauth.pipedrive.com/oauth/token',
   revokeUrl: 'https://oauth.pipedrive.com/oauth/revoke',
   // `users:read` powers the owner/user/follower pickers (GET /users); without it
-  // those dropdowns 403. The rest cover deals/persons/orgs/activities + webhooks.
-  scopes: ['deals:full', 'contacts:full', 'activities:full', 'users:read', 'webhooks:full'],
+  // those dropdowns 403. deals/contacts/activities cover deals/persons/orgs/
+  // activities/notes; leads/products/projects each need their own scope (verified:
+  // marketplace scope docs); webhooks:full is required to register subscriptions.
+  scopes: [
+    'deals:full',
+    'contacts:full',
+    'activities:full',
+    'leads:full',
+    'products:full',
+    'projects:full',
+    'users:read',
+    'webhooks:full',
+  ],
   pkce: false, // Pipedrive uses standard authorization code flow
   tokenAuthMethod: 'client_secret_basic',
   accountLabel: async (ctx) => {

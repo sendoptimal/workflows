@@ -123,6 +123,32 @@ export async function jiraApi(
   return res;
 }
 
+/**
+ * Authenticated NON-JSON upload (e.g. multipart attachments). `jiraApi` always
+ * sends JSON; attachments need a raw body + the `X-Atlassian-Token: no-check`
+ * header Jira requires for file uploads.
+ */
+export async function jiraUpload(
+  ctx: BaseCtx,
+  cloudId: string,
+  path: string,
+  body: Uint8Array,
+  contentType: string,
+): Promise<{ status: number; json: <T>() => Promise<T> }> {
+  const res = await ctx.fetch(`${EX_BASE}/${cloudId}${path}`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${getAccessToken(ctx.connection)}`,
+      Accept: 'application/json',
+      'X-Atlassian-Token': 'no-check',
+      'Content-Type': contentType,
+    },
+    body,
+  });
+  await assertJiraOk(res, path);
+  return res;
+}
+
 // ─── loadOptions ──────────────────────────────────────────────────────────────
 // loadOptions has { connection, fetch, dependsOn } but no kv, so resolve cloudId
 // inline. The extra accessible-resources call per dropdown is acceptable.
@@ -192,6 +218,47 @@ export async function loadAssignees(ctx: LoadOptionsContext): Promise<OptionItem
       : (u.displayName ?? u.accountId),
     value: u.accountId,
   }));
+}
+
+/**
+ * Human users for pickers like watchers.
+ *
+ * Prefer `/user/assignable/search` (scoped to the sibling `issueKey`) because it
+ * needs NO special permission — unlike `/users/search` ("get all users"), which
+ * requires the admin "Browse users and groups" global permission and 403s for a
+ * normal connected account. Any failure degrades to an empty list so the field
+ * falls back to free-text / an expression instead of breaking the form.
+ */
+export async function loadUsers(ctx: LoadOptionsContext): Promise<OptionItem[]> {
+  try {
+    const cloudId = await loCloud(ctx);
+    const issueKey = dep(ctx, 'issueKey');
+    const query: Record<string, string> = { maxResults: '100' };
+    // Issue-scoped assignable search is permission-safe; the "all users" listing
+    // is only reachable by admins, so we only use it when there's no issue.
+    const path = issueKey ? '/rest/api/3/user/assignable/search' : '/rest/api/3/users/search';
+    if (issueKey) query.issueKey = issueKey;
+    const res = await jiraApi(ctx, cloudId, path, { query });
+    const body = await res.json<
+      {
+        accountId?: string;
+        displayName?: string;
+        emailAddress?: string;
+        accountType?: string;
+        active?: boolean;
+      }[]
+    >();
+    return (body ?? [])
+      .filter((u) => Boolean(u.accountId) && u.accountType !== 'app' && u.active !== false)
+      .map((u) => ({
+        label: u.emailAddress
+          ? `${u.displayName ?? u.accountId} (${u.emailAddress})`
+          : (u.displayName ?? u.accountId ?? ''),
+        value: u.accountId ?? '',
+      }));
+  } catch {
+    return [];
+  }
 }
 
 /** Priorities. */

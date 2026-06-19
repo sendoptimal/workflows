@@ -5,12 +5,28 @@
  */
 import { z } from 'zod';
 import { assertOk, defineUnit, getAccessToken } from '@ncb/sdk';
-import type { SafeFetch } from '@ncb/sdk';
+import type { SafeFetch, SafeFetchResponse } from '@ncb/sdk';
 
 const BASE_URL = 'https://api.calendly.com';
 
 function authHeaders(ctx: { connection: unknown }): Record<string, string> {
   return { Authorization: `Bearer ${getAccessToken(ctx.connection)}` };
+}
+
+/**
+ * Read a response body without assuming its shape: parsed JSON when the body
+ * is JSON, the raw string when it isn't, and `{ status }` for empty/204
+ * responses (e.g. DELETE). Call only after `assertOk` (which consumes the body
+ * itself on non-2xx), so this always sees an unread, successful response.
+ */
+async function readBody(res: SafeFetchResponse): Promise<unknown> {
+  const text = await res.text();
+  if (!text) return { status: res.status };
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
 }
 
 async function getJson<T>(
@@ -214,7 +230,7 @@ export const cancelEvent = defineUnit({
       body: JSON.stringify(body),
     });
     await assertOk(res, { provider: 'Calendly', action: 'cancel event' });
-    return res.json();
+    return readBody(res);
   },
 });
 
@@ -238,7 +254,355 @@ export const markInviteeNoShow = defineUnit({
       body: JSON.stringify({ invitee: ctx.inputs.invitee_uri }),
     });
     await assertOk(res, { provider: 'Calendly', action: 'mark invitee as no-show' });
-    return res.json();
+    return readBody(res);
+  },
+});
+
+/**
+ * Create a one-off event type and return its single-use scheduling link.
+ * Docs: https://developer.calendly.com/api-docs/v1yuxil3cpmxq-create-one-off-event-type
+ * (POST /one_off_event_types → resource with a bookable `scheduling_url`).
+ */
+export const createOneOffMeetingLink = defineUnit({
+  key: 'create_one_off_meeting_link',
+  displayName: 'Create One-Off Meeting Link',
+  description: 'Create a one-off event type and return a single-use scheduling link to share.',
+  category: 'data',
+  version: 1,
+  auth: { type: 'oauth2', required: true },
+  inputs: z.object({
+    name: z.string().min(1).meta({
+      title: 'Meeting Name',
+      description: 'Title shown to the invitee.',
+    }),
+    duration: z.number().int().min(1).max(720).meta({
+      title: 'Duration (minutes)',
+      description: 'Length of the meeting, 1-720 minutes.',
+    }),
+    timezone: z.string().optional().meta({
+      title: 'Time Zone',
+      description: "IANA time zone (e.g. America/New_York). Defaults to the host's.",
+    }),
+    host: z.string().url().optional().meta({
+      title: 'Host',
+      description: 'Host user URI. Defaults to the connected Calendly user.',
+    }),
+    start_date: z.string().optional().meta({
+      title: 'Available From',
+      description: 'First bookable date, YYYY-MM-DD. Omit for the default window.',
+    }),
+    end_date: z.string().optional().meta({
+      title: 'Available Until',
+      description: 'Last bookable date, YYYY-MM-DD.',
+    }),
+    location: z.record(z.string(), z.unknown()).optional().meta({
+      title: 'Location',
+      description: 'Optional Calendly location object (e.g. { "kind": "google_conference" }).',
+    }),
+  }),
+  outputs: z.unknown(),
+  run: async (ctx) => {
+    const host = ctx.inputs.host ?? (await currentUserUri(ctx));
+    const body: Record<string, unknown> = {
+      name: ctx.inputs.name,
+      host,
+      duration: ctx.inputs.duration,
+    };
+    if (ctx.inputs.timezone) body.timezone = ctx.inputs.timezone;
+    if (ctx.inputs.start_date || ctx.inputs.end_date) {
+      body.date_setting = {
+        type: 'date_range',
+        ...(ctx.inputs.start_date ? { start_date: ctx.inputs.start_date } : {}),
+        ...(ctx.inputs.end_date ? { end_date: ctx.inputs.end_date } : {}),
+      };
+    }
+    if (ctx.inputs.location) body.location = ctx.inputs.location;
+    const res = await ctx.fetch(`${BASE_URL}/one_off_event_types`, {
+      method: 'POST',
+      headers: { ...authHeaders(ctx), 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    await assertOk(res, { provider: 'Calendly', action: 'create one-off meeting link' });
+    const json = await res.json<{ resource?: unknown }>();
+    return json.resource ?? json;
+  },
+});
+
+/**
+ * Find a user by exact URI, or search organization members by email.
+ * There is no user-search endpoint, so email lookups page through
+ * GET /organization_memberships and match client-side (per Calendly docs).
+ */
+export const findUser = defineUnit({
+  key: 'find_user',
+  displayName: 'Find User',
+  description: 'Find a user by URI, or search your organization members by email.',
+  category: 'data',
+  version: 1,
+  auth: { type: 'oauth2', required: true },
+  retry: { maxAttempts: 3, backoffMs: 250 },
+  inputs: z.object({
+    user_uri: z.string().url().optional().meta({
+      title: 'User URI',
+      description:
+        'Fetch this exact user (e.g. https://api.calendly.com/users/XXXX). Takes precedence over email.',
+    }),
+    email: z.string().optional().meta({
+      title: 'Email',
+      description: 'Find an organization member with this email address.',
+    }),
+  }),
+  outputs: z.unknown(),
+  run: async (ctx) => {
+    if (ctx.inputs.user_uri) {
+      const json = await getJson<{ resource: unknown }>(
+        ctx.fetch,
+        authHeaders(ctx),
+        ctx.inputs.user_uri,
+        'get user',
+      );
+      return json.resource;
+    }
+    const email = ctx.inputs.email?.trim().toLowerCase();
+    if (!email) throw new Error('Provide a User URI or an email to search for.');
+
+    const me = await getJson<{ resource?: { current_organization?: string } }>(
+      ctx.fetch,
+      authHeaders(ctx),
+      `${BASE_URL}/users/me`,
+      'get current user',
+    );
+    const org = me.resource?.current_organization;
+    if (!org) throw new Error('Calendly: could not resolve your organization.');
+
+    let pageToken: string | undefined;
+    // Cap pagination so a huge org can't loop forever.
+    for (let i = 0; i < 50; i++) {
+      const params = new URLSearchParams({ organization: org, count: '100' });
+      if (pageToken) params.set('page_token', pageToken);
+      const body = await getJson<{
+        collection?: { user?: { email?: string } }[];
+        pagination?: { next_page_token?: string };
+      }>(
+        ctx.fetch,
+        authHeaders(ctx),
+        `${BASE_URL}/organization_memberships?${params.toString()}`,
+        'list organization memberships',
+      );
+      const match = (body.collection ?? []).find((m) => m.user?.email?.toLowerCase() === email);
+      if (match) return match.user;
+      pageToken = body.pagination?.next_page_token ?? undefined;
+      if (!pageToken) break;
+    }
+    throw new Error(`No organization member found with email ${email}.`);
+  },
+});
+
+// ─── Contacts ─────────────────────────────────────────────────────────────
+//
+// Contact fields are supplied as a raw JSON body so we don't hardcode field
+// names we can't verify against Calendly's (JS-rendered) API reference. The
+// resource path (/contacts) follows Calendly's standard REST convention; any
+// wrong field surfaces as Calendly's own error via assertOk.
+
+/** Resolve a contact URI (full URL) or bare UUID to a full API URL. */
+function contactUrl(idOrUri: string): string {
+  return idOrUri.startsWith('http') ? idOrUri : `${BASE_URL}/contacts/${idOrUri}`;
+}
+
+export const createContact = defineUnit({
+  key: 'create_contact',
+  displayName: 'Create Contact',
+  description:
+    'Create a Calendly contact. Provide the contact fields as JSON (e.g. email, name) per Calendly’s Contacts API.',
+  category: 'data',
+  version: 1,
+  auth: { type: 'oauth2', required: true },
+  inputs: z.object({
+    body: z.record(z.string(), z.unknown()).meta({
+      title: 'Contact Fields',
+      description:
+        'JSON of contact fields, e.g. { "email": "ada@example.com", "name": "Ada Lovelace" }.',
+    }),
+  }),
+  outputs: z.unknown(),
+  run: async (ctx) => {
+    const res = await ctx.fetch(`${BASE_URL}/contacts`, {
+      method: 'POST',
+      headers: { ...authHeaders(ctx), 'Content-Type': 'application/json' },
+      body: JSON.stringify(ctx.inputs.body),
+    });
+    await assertOk(res, { provider: 'Calendly', action: 'create contact' });
+    return readBody(res);
+  },
+});
+
+export const updateContact = defineUnit({
+  key: 'update_contact',
+  displayName: 'Update Contact',
+  description: 'Update a Calendly contact by URI or UUID. Provide changed fields as JSON.',
+  category: 'data',
+  version: 1,
+  auth: { type: 'oauth2', required: true },
+  inputs: z.object({
+    contact: z.string().min(1).meta({
+      title: 'Contact',
+      description: 'Contact URI (from a trigger) or its UUID.',
+    }),
+    body: z.record(z.string(), z.unknown()).meta({
+      title: 'Fields to Update',
+      description: 'JSON of the contact fields to change.',
+    }),
+  }),
+  outputs: z.unknown(),
+  run: async (ctx) => {
+    const res = await ctx.fetch(contactUrl(ctx.inputs.contact), {
+      method: 'PATCH',
+      headers: { ...authHeaders(ctx), 'Content-Type': 'application/json' },
+      body: JSON.stringify(ctx.inputs.body),
+    });
+    await assertOk(res, { provider: 'Calendly', action: 'update contact' });
+    return readBody(res);
+  },
+});
+
+export const deleteContact = defineUnit({
+  key: 'delete_contact',
+  displayName: 'Delete Contact',
+  description: 'Delete a Calendly contact by URI or UUID.',
+  category: 'data',
+  version: 1,
+  auth: { type: 'oauth2', required: true },
+  inputs: z.object({
+    contact: z.string().min(1).meta({
+      title: 'Contact',
+      description: 'Contact URI (from a trigger) or its UUID.',
+    }),
+  }),
+  outputs: z.unknown(),
+  run: async (ctx) => {
+    const res = await ctx.fetch(contactUrl(ctx.inputs.contact), {
+      method: 'DELETE',
+      headers: authHeaders(ctx),
+    });
+    await assertOk(res, { provider: 'Calendly', action: 'delete contact' });
+    return readBody(res);
+  },
+});
+
+export const findContact = defineUnit({
+  key: 'find_contact',
+  displayName: 'Find Contact',
+  description: 'Fetch a single Calendly contact by URI or UUID.',
+  category: 'data',
+  version: 1,
+  auth: { type: 'oauth2', required: true },
+  retry: { maxAttempts: 3, backoffMs: 250 },
+  inputs: z.object({
+    contact: z.string().min(1).meta({
+      title: 'Contact',
+      description: 'Contact URI (from a trigger) or its UUID.',
+    }),
+  }),
+  outputs: z.unknown(),
+  run: async (ctx) => {
+    const res = await ctx.fetch(contactUrl(ctx.inputs.contact), { headers: authHeaders(ctx) });
+    await assertOk(res, { provider: 'Calendly', action: 'find contact' });
+    const body = (await readBody(res)) as { resource?: unknown };
+    return body.resource ?? body;
+  },
+});
+
+export const listContacts = defineUnit({
+  key: 'list_contacts',
+  displayName: 'List Contacts',
+  description: 'List contacts in your organization. Optionally filter by email.',
+  category: 'data',
+  version: 1,
+  auth: { type: 'oauth2', required: true },
+  retry: { maxAttempts: 3, backoffMs: 250 },
+  inputs: z.object({
+    email: z.string().optional().meta({
+      title: 'Email',
+      description: 'Filter to contacts with this email.',
+    }),
+    count: z.number().int().min(1).max(100).default(20).meta({
+      title: 'Max Results',
+      description: 'Maximum number of contacts to return (1-100).',
+    }),
+    page_token: z.string().optional().meta({
+      title: 'Page Token',
+      description: 'Cursor from a previous response’s pagination.next_page_token.',
+    }),
+  }),
+  outputs: z.unknown(),
+  run: async (ctx) => {
+    const me = await getJson<{ resource?: { current_organization?: string } }>(
+      ctx.fetch,
+      authHeaders(ctx),
+      `${BASE_URL}/users/me`,
+      'get current user',
+    );
+    const org = me.resource?.current_organization;
+    if (!org) throw new Error('Calendly: could not resolve your organization.');
+    const params = new URLSearchParams({ organization: org, count: String(ctx.inputs.count) });
+    if (ctx.inputs.email) params.set('email', ctx.inputs.email);
+    if (ctx.inputs.page_token) params.set('page_token', ctx.inputs.page_token);
+    const res = await ctx.fetch(`${BASE_URL}/contacts?${params.toString()}`, {
+      headers: authHeaders(ctx),
+    });
+    await assertOk(res, { provider: 'Calendly', action: 'list contacts' });
+    return readBody(res);
+  },
+});
+
+// ─── Generic escape hatch ───────────────────────────────────────────────────
+
+export const sendApiRequest = defineUnit({
+  key: 'send_api_request',
+  displayName: 'Send API Request',
+  description:
+    'Make a raw authenticated request to any Calendly API endpoint — for advanced use and anything not covered by a dedicated action.',
+  category: 'developer',
+  version: 1,
+  auth: { type: 'oauth2', required: true },
+  inputs: z.object({
+    method: z.enum(['GET', 'POST', 'PATCH', 'PUT', 'DELETE']).default('GET').meta({
+      title: 'Method',
+    }),
+    path: z.string().min(1).meta({
+      title: 'Path or URL',
+      description: 'e.g. /contacts, or a full https://api.calendly.com/... URL.',
+    }),
+    query: z.record(z.string(), z.string()).optional().meta({
+      title: 'Query Parameters',
+      description: 'Key/value pairs appended to the URL.',
+    }),
+    body: z.record(z.string(), z.unknown()).optional().meta({
+      title: 'JSON Body',
+      description: 'Request body for POST/PATCH/PUT. Ignored for GET and DELETE.',
+    }),
+  }),
+  outputs: z.unknown(),
+  run: async (ctx) => {
+    const raw = ctx.inputs.path.startsWith('http')
+      ? ctx.inputs.path
+      : `${BASE_URL}/${ctx.inputs.path.replace(/^\/+/, '')}`;
+    const url = new URL(raw);
+    if (ctx.inputs.query)
+      for (const [k, v] of Object.entries(ctx.inputs.query)) url.searchParams.set(k, v);
+    const { method } = ctx.inputs;
+    const sendBody = method !== 'GET' && method !== 'DELETE' && ctx.inputs.body !== undefined;
+    const res = await ctx.fetch(url.toString(), {
+      method,
+      headers: {
+        ...authHeaders(ctx),
+        ...(sendBody ? { 'Content-Type': 'application/json' } : {}),
+      },
+      ...(sendBody ? { body: JSON.stringify(ctx.inputs.body) } : {}),
+    });
+    await assertOk(res, { provider: 'Calendly', action: `${method} ${ctx.inputs.path}` });
+    return readBody(res);
   },
 });
 
@@ -250,4 +614,12 @@ export const calendlyUnits = [
   listInvitees,
   cancelEvent,
   markInviteeNoShow,
+  createOneOffMeetingLink,
+  findUser,
+  createContact,
+  updateContact,
+  deleteContact,
+  findContact,
+  listContacts,
+  sendApiRequest,
 ] as const;

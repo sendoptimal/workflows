@@ -62,9 +62,13 @@ export async function slackApi<T extends SlackResponse>(
   return json;
 }
 
-/** GET a Web API method (query params) using the connection's bot token. */
-async function slackGet<T extends SlackResponse>(
-  ctx: LoadOptionsContext,
+/**
+ * GET a Web API method (query params) using the connection's bot token. Works
+ * from any context that carries a connection + fetch — loadOptions, polling
+ * triggers and unit `run` all qualify.
+ */
+export async function slackApiGet<T extends SlackResponse>(
+  ctx: SlackCtx,
   method: string,
   params: Record<string, string>,
 ): Promise<T> {
@@ -80,6 +84,9 @@ async function slackGet<T extends SlackResponse>(
   }
   return json;
 }
+
+/** Slack returns next_cursor as "" (not absent) when there are no more pages. */
+export { nextCursor };
 
 /**
  * Build the message payload shared by every "send" unit. When `blocks` are
@@ -126,7 +133,7 @@ export async function loadChannels(ctx: LoadOptionsContext): Promise<OptionItem[
       limit: '200',
     };
     if (cursor) params.cursor = cursor;
-    const body = await slackGet<ConversationsList>(ctx, 'conversations.list', params);
+    const body = await slackApiGet<ConversationsList>(ctx, 'conversations.list', params);
     for (const c of body.channels ?? []) {
       out.push({ label: `#${c.name}`, value: c.id });
     }
@@ -155,7 +162,7 @@ export async function loadUsers(ctx: LoadOptionsContext): Promise<OptionItem[]> 
   for (let page = 0; page < 20; page++) {
     const params: Record<string, string> = { limit: '200' };
     if (cursor) params.cursor = cursor;
-    const body = await slackGet<UsersList>(ctx, 'users.list', params);
+    const body = await slackApiGet<UsersList>(ctx, 'users.list', params);
     for (const m of body.members ?? []) {
       if (m.deleted || m.is_bot || m.id === 'USLACKBOT') continue;
       const label =

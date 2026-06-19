@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { defineUnit, getAccessToken } from '@ncb/sdk';
+import { assertOk, defineUnit, getAccessToken } from '@ncb/sdk';
 import type { LoadOptionsContext, OptionItem } from '@ncb/sdk';
 
 const SHEETS = 'https://sheets.googleapis.com/v4';
@@ -68,6 +68,9 @@ export async function loadSpreadsheets(ctx: LoadOptionsContext): Promise<OptionI
     fields: 'files(id,name)',
     pageSize: '100',
     orderBy: 'modifiedTime desc',
+    // Include spreadsheets that live on Shared (Team) Drives, not just My Drive.
+    supportsAllDrives: 'true',
+    includeItemsFromAllDrives: 'true',
   });
   const res = await ctx.fetch(`${DRIVE}/files?${params.toString()}`, {
     headers: { Authorization: `Bearer ${tok(ctx)}` },
@@ -1022,8 +1025,8 @@ export const sheetsCopyRange = defineUnit({
     if (srcId === null || dstId === null) throw new Error('Sheet not found');
     const parseRange = (sheetId: number, a1: string) => {
       const [s, e] = a1.split(':');
-      const col = (t: string) => t.replace(/\d/g, '').toUpperCase().charCodeAt(0) - 65;
-      const row = (t: string) => parseInt(t.replace(/[A-Z]/gi, ''), 10) - 1;
+      const col = colIndex;
+      const row = rowIndex;
       return {
         sheetId,
         startRowIndex: row(s!),
@@ -1077,8 +1080,8 @@ export const sheetsSortRange = defineUnit({
     const sheetId = await resolveSheetId(ctx.fetch as never, auth(ctx), spreadsheetId, sheetName);
     if (sheetId === null) throw new Error(`Sheet "${sheetName}" not found`);
     const [s, e] = range.split(':');
-    const col = (t: string) => t.replace(/\d/g, '').toUpperCase().charCodeAt(0) - 65;
-    const row = (t: string) => parseInt(t.replace(/[A-Z]/gi, ''), 10) - 1;
+    const col = colIndex;
+    const row = rowIndex;
     return batchUpdate(ctx.fetch as never, jsonH(ctx), spreadsheetId, [
       {
         sortRange: {
@@ -1148,8 +1151,8 @@ export const sheetsFormatCellRange = defineUnit({
       blue: parseInt(h.slice(5, 7), 16) / 255,
     });
     const [s, e] = range.split(':');
-    const col = (t: string) => t.replace(/\d/g, '').toUpperCase().charCodeAt(0) - 65;
-    const row = (t: string) => parseInt(t.replace(/[A-Z]/gi, ''), 10) - 1;
+    const col = colIndex;
+    const row = rowIndex;
     const gridRange = {
       sheetId,
       startRowIndex: row(s!),
@@ -1234,8 +1237,8 @@ export const sheetsSetDataValidation = defineUnit({
     const sheetId = await resolveSheetId(ctx.fetch as never, auth(ctx), spreadsheetId, sheetName);
     if (sheetId === null) throw new Error(`Sheet "${sheetName}" not found`);
     const [s, e] = range.split(':');
-    const col = (t: string) => t.replace(/\d/g, '').toUpperCase().charCodeAt(0) - 65;
-    const row = (t: string) => parseInt(t.replace(/[A-Z]/gi, ''), 10) - 1;
+    const col = colIndex;
+    const row = rowIndex;
     const gridRange = {
       sheetId,
       startRowIndex: row(s!),
@@ -1287,5 +1290,400 @@ export const sheetsUpdateValues = defineUnit({
       { method: 'PUT', headers: jsonH(ctx), body: JSON.stringify({ range, values }) },
     );
     return res.json();
+  },
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// FORMAT ROW / CONDITIONAL FORMATTING (Zapier parity additions)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+/** "#RRGGBB" → Sheets API color object (0–1 channels). */
+function hexColor(h: string): { red: number; green: number; blue: number } {
+  const clean = h.replace(/^#/, '');
+  return {
+    red: parseInt(clean.slice(0, 2), 16) / 255,
+    green: parseInt(clean.slice(2, 4), 16) / 255,
+    blue: parseInt(clean.slice(4, 6), 16) / 255,
+  };
+}
+
+/**
+ * 0-based column index from an A1 token (cell or column). Handles multi-letter
+ * columns (AA, AB, …), `$` absolute markers, and a leading `Sheet!` prefix. The
+ * previous naive parse read only the first letter, collapsing every column past
+ * Z onto column A and silently mis-targeting ranges.
+ */
+function colIndex(token: string): number {
+  const letters = token
+    .replace(/^.*!/, '')
+    .replace(/[^A-Za-z]/g, '')
+    .toUpperCase();
+  let n = 0;
+  for (const ch of letters) n = n * 26 + (ch.charCodeAt(0) - 64);
+  return n - 1;
+}
+
+/** 0-based row index from an A1 token; strips a `Sheet!` prefix and non-digits. */
+function rowIndex(token: string): number {
+  return parseInt(token.replace(/^.*!/, '').replace(/\D/g, ''), 10) - 1;
+}
+
+/** Parse an A1 range like "A1:D10" (or single "A1") into a GridRange. */
+function a1ToGridRange(sheetId: number, a1: string): Record<string, number> {
+  const [s, e] = a1.split(':');
+  const col = colIndex;
+  const row = rowIndex;
+  return {
+    sheetId,
+    startRowIndex: row(s!),
+    startColumnIndex: col(s!),
+    endRowIndex: row(e ?? s!) + 1,
+    endColumnIndex: col(e ?? s!) + 1,
+  };
+}
+
+export const sheetsFormatRow = defineUnit({
+  key: 'sheets_format_row',
+  displayName: 'Format Spreadsheet Row',
+  description: 'Apply bold, background color, and text color to an entire row.',
+  iconUrl: 'https://www.gstatic.com/images/branding/product/1x/sheets_2020q4_48dp.png',
+  category: 'data',
+  version: 1,
+  auth: { type: 'oauth2', required: true },
+  inputs: z.object({
+    spreadsheetId: z.string().meta({ title: 'Spreadsheet' }),
+    sheetName: z.string().meta({ title: 'Sheet Tab' }),
+    rowNumber: z.number().int().min(1).meta({
+      title: 'Row Number',
+      description: 'Which row to format (1 = header, 2 = first data row)',
+    }),
+    bold: z.boolean().optional().meta({ title: 'Bold' }),
+    italic: z.boolean().optional().meta({ title: 'Italic' }),
+    strikethrough: z.boolean().optional().meta({ title: 'Strikethrough' }),
+    backgroundColorHex: z
+      .string()
+      .optional()
+      .meta({ title: 'Background Color', description: 'Hex color code e.g. #FFFF00 for yellow' }),
+    foregroundColorHex: z
+      .string()
+      .optional()
+      .meta({ title: 'Text Color', description: 'Hex color code e.g. #FF0000 for red' }),
+  }),
+  outputs: z.unknown(),
+  loadOptions: { spreadsheetId: loadSpreadsheets, sheetName: loadSheetTabs },
+  run: async (ctx) => {
+    const {
+      spreadsheetId,
+      sheetName,
+      rowNumber,
+      bold,
+      italic,
+      strikethrough,
+      backgroundColorHex,
+      foregroundColorHex,
+    } = ctx.inputs;
+    const sheetId = await resolveSheetId(ctx.fetch as never, auth(ctx), spreadsheetId, sheetName);
+    if (sheetId === null) throw new Error(`Sheet "${sheetName}" not found`);
+    const fmt: Record<string, unknown> = {};
+    const fields: string[] = [];
+    if (
+      bold !== undefined ||
+      italic !== undefined ||
+      strikethrough !== undefined ||
+      foregroundColorHex
+    ) {
+      fmt.textFormat = {
+        ...(bold !== undefined && { bold }),
+        ...(italic !== undefined && { italic }),
+        ...(strikethrough !== undefined && { strikethrough }),
+        ...(foregroundColorHex && { foregroundColor: hexColor(foregroundColorHex) }),
+      };
+      fields.push('userEnteredFormat.textFormat');
+    }
+    if (backgroundColorHex) {
+      fmt.backgroundColor = hexColor(backgroundColorHex);
+      fields.push('userEnteredFormat.backgroundColor');
+    }
+    if (fields.length === 0) {
+      throw new Error(
+        'Specify at least one format option (bold, background color, or text color).',
+      );
+    }
+    // Scope to the whole row: omitting start/end column index = the entire row width.
+    const res = await ctx.fetch(
+      `${SHEETS}/spreadsheets/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
+      {
+        method: 'POST',
+        headers: jsonH(ctx),
+        body: JSON.stringify({
+          requests: [
+            {
+              repeatCell: {
+                range: { sheetId, startRowIndex: rowNumber - 1, endRowIndex: rowNumber },
+                cell: { userEnteredFormat: fmt },
+                fields: fields.join(','),
+              },
+            },
+          ],
+        }),
+      },
+    );
+    await assertOk(res, { provider: 'Google Sheets', action: 'format row' });
+    return res.json();
+  },
+});
+
+export const sheetsCreateConditionalFormatRule = defineUnit({
+  key: 'sheets_create_conditional_format_rule',
+  displayName: 'Create Conditional Formatting Rule',
+  description: 'Add a conditional formatting rule that highlights cells matching a condition.',
+  iconUrl: 'https://www.gstatic.com/images/branding/product/1x/sheets_2020q4_48dp.png',
+  category: 'data',
+  version: 1,
+  auth: { type: 'oauth2', required: true },
+  inputs: z.object({
+    spreadsheetId: z.string().meta({ title: 'Spreadsheet' }),
+    sheetName: z.string().meta({ title: 'Sheet Tab' }),
+    range: z
+      .string()
+      .meta({ title: 'Range', description: 'A1 notation to apply the rule to e.g. A2:A100' }),
+    conditionType: z
+      .enum([
+        'NUMBER_GREATER',
+        'NUMBER_GREATER_THAN_EQ',
+        'NUMBER_LESS',
+        'NUMBER_LESS_THAN_EQ',
+        'NUMBER_EQ',
+        'NUMBER_NOT_EQ',
+        'NUMBER_BETWEEN',
+        'NUMBER_NOT_BETWEEN',
+        'TEXT_CONTAINS',
+        'TEXT_NOT_CONTAINS',
+        'TEXT_STARTS_WITH',
+        'TEXT_ENDS_WITH',
+        'TEXT_EQ',
+        'BLANK',
+        'NOT_BLANK',
+        'DATE_AFTER',
+        'DATE_BEFORE',
+      ])
+      .meta({ title: 'Condition Type' }),
+    conditionValues: z.array(z.string()).default([]).meta({
+      title: 'Condition Value(s)',
+      description:
+        'Value(s) for the condition. Most types take one value; BETWEEN takes two. Leave empty for BLANK / NOT_BLANK.',
+    }),
+    backgroundColorHex: z.string().meta({
+      title: 'Background Color',
+      description: 'Hex color applied to matching cells e.g. #FFEB3B',
+    }),
+    foregroundColorHex: z
+      .string()
+      .optional()
+      .meta({ title: 'Text Color', description: 'Optional hex text color for matching cells' }),
+  }),
+  outputs: z.unknown(),
+  loadOptions: { spreadsheetId: loadSpreadsheets, sheetName: loadSheetTabs },
+  run: async (ctx) => {
+    const {
+      spreadsheetId,
+      sheetName,
+      range,
+      conditionType,
+      conditionValues,
+      backgroundColorHex,
+      foregroundColorHex,
+    } = ctx.inputs as {
+      spreadsheetId: string;
+      sheetName: string;
+      range: string;
+      conditionType: string;
+      conditionValues: string[];
+      backgroundColorHex: string;
+      foregroundColorHex?: string;
+    };
+    const sheetId = await resolveSheetId(ctx.fetch as never, auth(ctx), spreadsheetId, sheetName);
+    if (sheetId === null) throw new Error(`Sheet "${sheetName}" not found`);
+
+    // Append the new rule after any existing rules on this sheet (Zapier-style),
+    // rather than prepending at index 0 which reverse-orders repeated runs.
+    let ruleIndex = 0;
+    const cfRes = await ctx.fetch(
+      `${SHEETS}/spreadsheets/${encodeURIComponent(spreadsheetId)}?fields=sheets(properties.sheetId,conditionalFormats)`,
+      { headers: auth(ctx) },
+    );
+    if (cfRes.status >= 200 && cfRes.status < 300) {
+      const cfBody = await cfRes.json<{
+        sheets?: { properties?: { sheetId?: number }; conditionalFormats?: unknown[] }[];
+      }>();
+      const target = (cfBody.sheets ?? []).find((s) => s.properties?.sheetId === sheetId);
+      ruleIndex = target?.conditionalFormats?.length ?? 0;
+    }
+
+    const needsNoValue = conditionType === 'BLANK' || conditionType === 'NOT_BLANK';
+    const condition: Record<string, unknown> = { type: conditionType };
+    if (!needsNoValue) {
+      condition.values = (conditionValues ?? []).map((v) => ({ userEnteredValue: v }));
+    }
+    const format: Record<string, unknown> = { backgroundColor: hexColor(backgroundColorHex) };
+    if (foregroundColorHex) {
+      format.textFormat = { foregroundColor: hexColor(foregroundColorHex) };
+    }
+    const res = await ctx.fetch(
+      `${SHEETS}/spreadsheets/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
+      {
+        method: 'POST',
+        headers: jsonH(ctx),
+        body: JSON.stringify({
+          requests: [
+            {
+              addConditionalFormatRule: {
+                index: ruleIndex,
+                rule: {
+                  ranges: [a1ToGridRange(sheetId, range)],
+                  booleanRule: { condition, format },
+                },
+              },
+            },
+          ],
+        }),
+      },
+    );
+    await assertOk(res, { provider: 'Google Sheets', action: 'create conditional format rule' });
+    return res.json();
+  },
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// FIND-OR-CREATE (Zapier parity additions)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+export const sheetsFindOrCreateWorksheet = defineUnit({
+  key: 'sheets_find_or_create_worksheet',
+  displayName: 'Find or Create Worksheet',
+  description: 'Find a worksheet tab by title; if it does not exist, create it.',
+  iconUrl: 'https://www.gstatic.com/images/branding/product/1x/sheets_2020q4_48dp.png',
+  category: 'data',
+  version: 1,
+  auth: { type: 'oauth2', required: true },
+  inputs: z.object({
+    spreadsheetId: z.string().meta({ title: 'Spreadsheet' }),
+    sheetTitle: z
+      .string()
+      .meta({ title: 'Sheet Title', description: 'Title of the worksheet to find or create' }),
+  }),
+  outputs: z.unknown(),
+  loadOptions: { spreadsheetId: loadSpreadsheets },
+  run: async (ctx) => {
+    const { spreadsheetId, sheetTitle } = ctx.inputs;
+    const lookup = await ctx.fetch(
+      `${SHEETS}/spreadsheets/${encodeURIComponent(spreadsheetId)}?fields=sheets.properties`,
+      { headers: auth(ctx) },
+    );
+    await assertOk(lookup, { provider: 'Google Sheets', action: 'find worksheet' });
+    const body = await lookup.json<{
+      sheets?: { properties: { title: string; sheetId: number; index: number } }[];
+    }>();
+    const existing = body.sheets?.find((s) => s.properties.title === sheetTitle);
+    if (existing) {
+      return { found: true, created: false, sheet: existing.properties };
+    }
+    const res = await ctx.fetch(
+      `${SHEETS}/spreadsheets/${encodeURIComponent(spreadsheetId)}:batchUpdate`,
+      {
+        method: 'POST',
+        headers: jsonH(ctx),
+        body: JSON.stringify({ requests: [{ addSheet: { properties: { title: sheetTitle } } }] }),
+      },
+    );
+    await assertOk(res, { provider: 'Google Sheets', action: 'create worksheet' });
+    const created = await res.json<{
+      replies?: { addSheet?: { properties: unknown } }[];
+    }>();
+    return {
+      found: false,
+      created: true,
+      sheet: created.replies?.[0]?.addSheet?.properties ?? null,
+    };
+  },
+});
+
+export const sheetsFindOrCreateRow = defineUnit({
+  key: 'sheets_find_or_create_row',
+  displayName: 'Find or Create Spreadsheet Row',
+  description:
+    'Find the first row where a column matches a value; if none matches, append a new row.',
+  iconUrl: 'https://www.gstatic.com/images/branding/product/1x/sheets_2020q4_48dp.png',
+  category: 'data',
+  version: 1,
+  auth: { type: 'oauth2', required: true },
+  inputs: z.object({
+    spreadsheetId: z.string().meta({ title: 'Spreadsheet' }),
+    sheetName: z.string().meta({ title: 'Sheet Tab' }),
+    lookupColumn: z
+      .string()
+      .meta({ title: 'Lookup Column', description: 'Column header to search in' }),
+    lookupValue: z.string().meta({ title: 'Lookup Value', description: 'Value to search for' }),
+    values: z.array(z.union([z.string(), z.number(), z.boolean(), z.null()])).meta({
+      title: 'New Row Values',
+      description: 'Cell values left to right, used only when no matching row is found',
+    }),
+  }),
+  outputs: z.unknown(),
+  loadOptions: {
+    spreadsheetId: loadSpreadsheets,
+    sheetName: loadSheetTabs,
+    lookupColumn: loadColumnHeaders,
+  },
+  run: async (ctx) => {
+    const { spreadsheetId, sheetName, lookupColumn, lookupValue, values } = ctx.inputs as {
+      spreadsheetId: string;
+      sheetName: string;
+      lookupColumn: string;
+      lookupValue: string;
+      values: unknown[];
+    };
+    const read = await ctx.fetch(
+      `${SHEETS}/spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${encodeURIComponent(sheetName)}?valueRenderOption=UNFORMATTED_VALUE`,
+      { headers: auth(ctx) },
+    );
+    await assertOk(read, { provider: 'Google Sheets', action: 'lookup row' });
+    const body = await read.json<{ values?: unknown[][] }>();
+    const all = body.values ?? [];
+    const headers = (all[0] as string[] | undefined) ?? [];
+    const colIdx = headers.indexOf(lookupColumn);
+    // Guard against a mistyped/missing column silently appending a duplicate row.
+    if (colIdx === -1) {
+      throw new Error(
+        `Lookup column "${lookupColumn}" was not found in the header row` +
+          (headers.length
+            ? ` (columns: ${headers.join(', ')})`
+            : ' (the sheet has no header row)') +
+          '. Check the column name, or add a header row.',
+      );
+    }
+    {
+      for (let i = 1; i < all.length; i++) {
+        const row = all[i]!;
+        if (cellStr(row[colIdx]) === lookupValue) {
+          const obj: Record<string, unknown> = { rowNumber: i + 1 };
+          headers.forEach((h, j) => {
+            obj[h || `col_${j}`] = row[j] ?? null;
+          });
+          return { found: true, created: false, row: obj, rowNumber: i + 1 };
+        }
+      }
+    }
+    const params = new URLSearchParams({
+      valueInputOption: 'USER_ENTERED',
+      insertDataOption: 'INSERT_ROWS',
+    });
+    const res = await ctx.fetch(
+      `${SHEETS}/spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${encodeURIComponent(sheetName)}:append?${params.toString()}`,
+      { method: 'POST', headers: jsonH(ctx), body: JSON.stringify({ values: [values] }) },
+    );
+    await assertOk(res, { provider: 'Google Sheets', action: 'create row' });
+    const appended = await res.json();
+    return { found: false, created: true, result: appended };
   },
 });

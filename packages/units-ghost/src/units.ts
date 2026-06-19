@@ -3,14 +3,31 @@
  * calls the Ghost Admin API (https://docs.ghost.org/admin-api). Ghost wraps
  * resources in a single-element array envelope, e.g. `{ members: [ {...} ] }`,
  * and requires `?source=html` when posting `html` content.
+ *
+ * Every call goes through `readJson` (assertOk + parse) so a Ghost error becomes
+ * a clean failure instead of a silent error-body "success"; single-resource
+ * actions then unwrap the envelope via `firstOf` and return typed output.
  */
 import { z } from 'zod';
 import { defineUnit } from '@ncb/sdk';
-import { adminCreds, adminHeaders } from './ghost.js';
+import { adminCreds, adminHeaders, firstOf, readJson } from './ghost.js';
+import {
+  findAuthorOutput,
+  findMemberOutput,
+  memberListOutput,
+  memberOutput,
+  postListOutput,
+  postOutput,
+} from './schemas.js';
 
 /** Map a list of label/tag names to Ghost's `[{ name }]` shape. */
 function named(names?: string[]): { name: string }[] | undefined {
   return names && names.length > 0 ? names.map((name) => ({ name })) : undefined;
+}
+
+/** Quote a value for a Ghost NQL filter, escaping embedded single quotes. */
+function nqlValue(value: string): string {
+  return `'${value.replace(/'/g, "\\'")}'`;
 }
 
 // ─── Members ──────────────────────────────────────────────────────────────
@@ -40,7 +57,7 @@ export const createMember = defineUnit({
       description: 'Label names to attach to the member.',
     }),
   }),
-  outputs: z.unknown(),
+  outputs: memberOutput,
   run: async (ctx) => {
     const { token, base } = adminCreds(ctx.connection);
     const member: Record<string, unknown> = { email: ctx.inputs.email };
@@ -54,7 +71,8 @@ export const createMember = defineUnit({
       headers: adminHeaders(token),
       body: JSON.stringify({ members: [member] }),
     });
-    return res.json();
+    const body = await readJson<Record<string, unknown>>(res, 'create member');
+    return firstOf(body, 'members');
   },
 });
 
@@ -68,7 +86,8 @@ export const updateMember = defineUnit({
   inputs: z.object({
     memberId: z.string().meta({
       title: 'Member',
-      description: 'The unique ID of the member to update.',
+      description:
+        'The unique ID of the member to update (use Find Member to look it up by email).',
     }),
     email: z.string().email().optional().meta({
       title: 'Email',
@@ -87,7 +106,7 @@ export const updateMember = defineUnit({
       description: 'Label names to attach to the member.',
     }),
   }),
-  outputs: z.unknown(),
+  outputs: memberOutput,
   run: async (ctx) => {
     const { token, base } = adminCreds(ctx.connection);
     const member: Record<string, unknown> = {};
@@ -102,7 +121,8 @@ export const updateMember = defineUnit({
       headers: adminHeaders(token),
       body: JSON.stringify({ members: [member] }),
     });
-    return res.json();
+    const body = await readJson<Record<string, unknown>>(res, 'update member');
+    return firstOf(body, 'members');
   },
 });
 
@@ -120,13 +140,44 @@ export const getMember = defineUnit({
       description: 'The unique ID of the member to retrieve.',
     }),
   }),
-  outputs: z.unknown(),
+  outputs: memberOutput,
   run: async (ctx) => {
     const { token, base } = adminCreds(ctx.connection);
     const res = await ctx.fetch(`${base}/members/${encodeURIComponent(ctx.inputs.memberId)}/`, {
       headers: adminHeaders(token, false),
     });
-    return res.json();
+    const body = await readJson<Record<string, unknown>>(res, 'get member');
+    return firstOf(body, 'members');
+  },
+});
+
+export const findMember = defineUnit({
+  key: 'find_member',
+  displayName: 'Find Member',
+  description: 'Find a member by email address. Returns whether one was found and the member.',
+  category: 'data',
+  version: 1,
+  auth: { type: 'adminApi', required: true },
+  retry: { maxAttempts: 3, backoffMs: 250 },
+  inputs: z.object({
+    email: z.string().email().meta({
+      title: 'Email',
+      description: 'The email address of the member to find.',
+    }),
+  }),
+  outputs: findMemberOutput,
+  run: async (ctx) => {
+    const { token, base } = adminCreds(ctx.connection);
+    const params = new URLSearchParams({
+      filter: `email:${nqlValue(ctx.inputs.email)}`,
+      limit: '1',
+    });
+    const res = await ctx.fetch(`${base}/members/?${params.toString()}`, {
+      headers: adminHeaders(token, false),
+    });
+    const body = await readJson<{ members?: z.infer<typeof memberOutput>[] }>(res, 'find member');
+    const member = body.members?.[0] ?? null;
+    return { found: member !== null, member };
   },
 });
 
@@ -144,14 +195,55 @@ export const listMembers = defineUnit({
       description: 'Maximum number of members to return (1–100).',
     }),
   }),
-  outputs: z.unknown(),
+  outputs: memberListOutput,
   run: async (ctx) => {
     const { token, base } = adminCreds(ctx.connection);
     const params = new URLSearchParams({ limit: String(ctx.inputs.limit) });
     const res = await ctx.fetch(`${base}/members/?${params.toString()}`, {
       headers: adminHeaders(token, false),
     });
-    return res.json();
+    return readJson(res, 'list members');
+  },
+});
+
+// ─── Authors ──────────────────────────────────────────────────────────────
+
+export const findAuthor = defineUnit({
+  key: 'find_author',
+  displayName: 'Find Author',
+  description: 'Find an author (Ghost user) by email address or slug.',
+  category: 'data',
+  version: 1,
+  auth: { type: 'adminApi', required: true },
+  retry: { maxAttempts: 3, backoffMs: 250 },
+  inputs: z.object({
+    email: z.string().email().optional().meta({
+      title: 'Email',
+      description: "The author's email address. Provide this or a slug.",
+    }),
+    slug: z.string().optional().meta({
+      title: 'Slug',
+      description: "The author's URL slug, e.g. 'jane'. Provide this or an email.",
+    }),
+  }),
+  outputs: findAuthorOutput,
+  run: async (ctx) => {
+    const { token, base } = adminCreds(ctx.connection);
+    const clauses: string[] = [];
+    if (ctx.inputs.email) clauses.push(`email:${nqlValue(ctx.inputs.email)}`);
+    if (ctx.inputs.slug) clauses.push(`slug:${nqlValue(ctx.inputs.slug)}`);
+    if (clauses.length === 0) {
+      throw new Error('Find Author needs an email or a slug to search by.');
+    }
+    // Multiple clauses are ANDed; a single clause is the common case.
+    const params = new URLSearchParams({ filter: clauses.join('+'), limit: '1' });
+    const res = await ctx.fetch(`${base}/users/?${params.toString()}`, {
+      headers: adminHeaders(token, false),
+    });
+    type Author = NonNullable<z.infer<typeof findAuthorOutput>['author']>;
+    const body = await readJson<{ users?: Author[] }>(res, 'find author');
+    const author = body.users?.[0] ?? null;
+    return { found: author !== null, author };
   },
 });
 
@@ -177,6 +269,16 @@ export const createPost = defineUnit({
       title: 'Status',
       description: 'Whether to save as a draft, publish immediately, or schedule the post.',
     }),
+    publishedAt: z
+      .string()
+      .datetime()
+      .optional()
+      .meta({
+        title: 'Publish Date',
+        description:
+          'ISO 8601 date-time (e.g. 2026-07-01T09:00:00.000Z). Required when Status is ' +
+          'Scheduled and must be in the future; optional back-date for published posts.',
+      }),
     tags: z.array(z.string()).optional().meta({
       title: 'Tags',
       description: 'Tag names to attach to the post.',
@@ -190,7 +292,7 @@ export const createPost = defineUnit({
       description: 'Mark this post as featured.',
     }),
   }),
-  outputs: z.unknown(),
+  outputs: postOutput,
   run: async (ctx) => {
     const { token, base } = adminCreds(ctx.connection);
     const post: Record<string, unknown> = {
@@ -203,6 +305,13 @@ export const createPost = defineUnit({
     const tags = named(ctx.inputs.tags);
     if (tags) post.tags = tags;
 
+    // Ghost rejects a scheduled post without a future `published_at`. Catch the
+    // missing date here so the author gets a clear message instead of a 422.
+    if (ctx.inputs.status === 'scheduled' && !ctx.inputs.publishedAt) {
+      throw new Error('A future Publish Date is required when Status is Scheduled.');
+    }
+    if (ctx.inputs.publishedAt) post.published_at = ctx.inputs.publishedAt;
+
     // `?source=html` tells Ghost to convert the `html` field into its native
     // Lexical format (docs.ghost.org/admin-api — Source HTML).
     const res = await ctx.fetch(`${base}/posts/?source=html`, {
@@ -210,7 +319,8 @@ export const createPost = defineUnit({
       headers: adminHeaders(token),
       body: JSON.stringify({ posts: [post] }),
     });
-    return res.json();
+    const body = await readJson<Record<string, unknown>>(res, 'create post');
+    return firstOf(body, 'posts');
   },
 });
 
@@ -232,7 +342,7 @@ export const listPosts = defineUnit({
       description: 'Filter posts by status, or choose All to include every status.',
     }),
   }),
-  outputs: z.unknown(),
+  outputs: postListOutput,
   run: async (ctx) => {
     const { token, base } = adminCreds(ctx.connection);
     const params = new URLSearchParams({ limit: String(ctx.inputs.limit), formats: 'html' });
@@ -240,7 +350,7 @@ export const listPosts = defineUnit({
     const res = await ctx.fetch(`${base}/posts/?${params.toString()}`, {
       headers: adminHeaders(token, false),
     });
-    return res.json();
+    return readJson(res, 'list posts');
   },
 });
 
@@ -248,7 +358,9 @@ export const ghostUnits = [
   createMember,
   updateMember,
   getMember,
+  findMember,
   listMembers,
+  findAuthor,
   createPost,
   listPosts,
 ] as const;

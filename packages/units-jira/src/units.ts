@@ -9,6 +9,7 @@ import { ISSUE_FIELDS, flattenIssue, issueSchema, type RawIssue } from './issue.
 import {
   fetchSite,
   jiraApi,
+  jiraUpload,
   loadAssignees,
   loadBoards,
   loadIssueTypes,
@@ -17,8 +18,34 @@ import {
   loadProjects,
   loadSprints,
   loadTransitions,
+  loadUsers,
   resolveCloudId,
 } from './jira.js';
+
+/**
+ * Build a `multipart/form-data` body with a single `file` part (Jira's
+ * attachments endpoint). Returns the bytes + the matching Content-Type. Exported
+ * for testing.
+ */
+export function buildMultipart(
+  filename: string,
+  bytes: Uint8Array,
+): { body: Uint8Array; contentType: string } {
+  const boundary = `----wishflowBoundary${Date.now().toString(16)}`;
+  const enc = new TextEncoder();
+  const safeName = filename.replace(/["\r\n]/g, '');
+  const head = enc.encode(
+    `--${boundary}\r\n` +
+      `Content-Disposition: form-data; name="file"; filename="${safeName}"\r\n` +
+      `Content-Type: application/octet-stream\r\n\r\n`,
+  );
+  const tail = enc.encode(`\r\n--${boundary}--\r\n`);
+  const body = new Uint8Array(head.length + bytes.length + tail.length);
+  body.set(head, 0);
+  body.set(bytes, head.length);
+  body.set(tail, head.length + bytes.length);
+  return { body, contentType: `multipart/form-data; boundary=${boundary}` };
+}
 
 // Plain text gets a real expression input in the builder; the optional raw-ADF
 // field is the advanced escape hatch (it renders as a JSON editor and wins).
@@ -348,6 +375,236 @@ export const findIssues = defineUnit({
   },
 });
 
+export const addWatcher = defineUnit({
+  key: 'add_watcher',
+  displayName: 'Add Watcher',
+  description: 'Add a user as a watcher on an issue.',
+  category: 'data',
+  version: 1,
+  auth: { type: 'oauth2', required: true },
+  inputs: z.object({
+    issueKey: z.string().meta({ title: 'Issue Key', description: 'e.g. ENG-123.' }),
+    accountId: z.string().meta({
+      title: 'User',
+      description: 'The user to add as a watcher (account id).',
+    }),
+  }),
+  outputs: z.object({ ok: z.boolean(), key: z.string() }),
+  loadOptions: { accountId: loadUsers },
+  run: async (ctx) => {
+    const cloudId = await resolveCloudId(ctx);
+    // The watchers endpoint takes the accountId as a bare JSON string body.
+    await jiraApi(
+      ctx,
+      cloudId,
+      `/rest/api/3/issue/${encodeURIComponent(ctx.inputs.issueKey)}/watchers`,
+      {
+        method: 'POST',
+        body: ctx.inputs.accountId,
+      },
+    );
+    return { ok: true, key: ctx.inputs.issueKey };
+  },
+});
+
+export const addAttachment = defineUnit({
+  key: 'add_attachment',
+  displayName: 'Attach File to Issue',
+  description: 'Attach a file to an issue. Provide text content, or base64 for binary files.',
+  category: 'data',
+  version: 1,
+  auth: { type: 'oauth2', required: true },
+  inputs: z.object({
+    issueKey: z.string().meta({ title: 'Issue Key', description: 'e.g. ENG-123.' }),
+    filename: z.string().min(1).meta({
+      title: 'File Name',
+      description: 'Name for the attached file, e.g. report.csv.',
+    }),
+    content: z.string().meta({
+      title: 'Content',
+      description: 'The file contents (plain text, or base64 if "Base64" is on).',
+    }),
+    is_base64: z.boolean().default(false).meta({
+      title: 'Base64',
+      description: 'Turn on if Content is base64-encoded binary data.',
+    }),
+  }),
+  outputs: z.unknown(),
+  run: async (ctx) => {
+    const cloudId = await resolveCloudId(ctx);
+    const bytes = ctx.inputs.is_base64
+      ? new Uint8Array(Buffer.from(ctx.inputs.content, 'base64'))
+      : new TextEncoder().encode(ctx.inputs.content);
+    const { body, contentType } = buildMultipart(ctx.inputs.filename, bytes);
+    const res = await jiraUpload(
+      ctx,
+      cloudId,
+      `/rest/api/3/issue/${encodeURIComponent(ctx.inputs.issueKey)}/attachments`,
+      body,
+      contentType,
+    );
+    return res.json();
+  },
+});
+
+export const logWork = defineUnit({
+  key: 'log_work',
+  displayName: 'Log Work',
+  description: 'Add a worklog entry to an issue.',
+  category: 'data',
+  version: 1,
+  auth: { type: 'oauth2', required: true },
+  inputs: z.object({
+    issueKey: z.string().meta({ title: 'Issue Key', description: 'e.g. ENG-123.' }),
+    timeSpent: z.string().meta({
+      title: 'Time Spent',
+      description: 'Jira duration, e.g. "3h 30m", "1d", "45m".',
+    }),
+    comment: z.string().optional().meta({
+      title: 'Comment',
+      description: 'Optional worklog note (plain text). Supports {{ steps.… }}.',
+    }),
+  }),
+  outputs: z.unknown(),
+  run: async (ctx) => {
+    const cloudId = await resolveCloudId(ctx);
+    const body: Record<string, unknown> = { timeSpent: ctx.inputs.timeSpent };
+    if (ctx.inputs.comment) body.comment = toADF(ctx.inputs.comment);
+    const res = await jiraApi(
+      ctx,
+      cloudId,
+      `/rest/api/3/issue/${encodeURIComponent(ctx.inputs.issueKey)}/worklog`,
+      { method: 'POST', body },
+    );
+    return res.json();
+  },
+});
+
+export const createSprint = defineUnit({
+  key: 'create_sprint',
+  displayName: 'Create Sprint',
+  description: 'Create a sprint on a board (Jira Software / Agile).',
+  category: 'data',
+  version: 1,
+  auth: { type: 'oauth2', required: true },
+  inputs: z.object({
+    board: z.string().meta({ title: 'Board', description: 'The board to create the sprint on.' }),
+    name: z.string().meta({ title: 'Sprint Name' }),
+    goal: z.string().optional().meta({ title: 'Goal', description: 'Optional sprint goal.' }),
+    startDate: z.string().optional().meta({
+      title: 'Start Date',
+      description: 'Optional ISO 8601 start, e.g. 2026-01-01T00:00:00.000Z.',
+    }),
+    endDate: z.string().optional().meta({
+      title: 'End Date',
+      description: 'Optional ISO 8601 end.',
+    }),
+  }),
+  outputs: z.unknown(),
+  loadOptions: { board: loadBoards },
+  run: async (ctx) => {
+    const cloudId = await resolveCloudId(ctx);
+    const body: Record<string, unknown> = {
+      name: ctx.inputs.name,
+      originBoardId: Number(ctx.inputs.board),
+    };
+    if (ctx.inputs.goal) body.goal = ctx.inputs.goal;
+    if (ctx.inputs.startDate) body.startDate = ctx.inputs.startDate;
+    if (ctx.inputs.endDate) body.endDate = ctx.inputs.endDate;
+    const res = await jiraApi(ctx, cloudId, '/rest/agile/1.0/sprint', { method: 'POST', body });
+    return res.json();
+  },
+});
+
+export const findUser = defineUnit({
+  key: 'find_user',
+  displayName: 'Find User',
+  description: 'Search Jira users by name or email.',
+  category: 'data',
+  version: 1,
+  auth: { type: 'oauth2', required: true },
+  retry: { maxAttempts: 3, backoffMs: 250 },
+  inputs: z.object({
+    query: z.string().min(1).meta({
+      title: 'Query',
+      description: 'A name or email fragment to search for.',
+    }),
+    maxResults: z.number().int().min(1).max(100).default(50).meta({ title: 'Max Results' }),
+  }),
+  outputs: z.object({
+    users: z.array(
+      z.object({
+        account_id: z.string(),
+        display_name: z.string(),
+        email: z.string(),
+        active: z.boolean(),
+      }),
+    ),
+  }),
+  run: async (ctx) => {
+    const cloudId = await resolveCloudId(ctx);
+    const res = await jiraApi(ctx, cloudId, '/rest/api/3/user/search', {
+      query: { query: ctx.inputs.query, maxResults: String(ctx.inputs.maxResults) },
+    });
+    const body =
+      await res.json<
+        { accountId?: string; displayName?: string; emailAddress?: string; active?: boolean }[]
+      >();
+    return {
+      users: (body ?? []).map((u) => ({
+        account_id: u.accountId ?? '',
+        display_name: u.displayName ?? '',
+        email: u.emailAddress ?? '',
+        active: u.active !== false,
+      })),
+    };
+  },
+});
+
+export const findProject = defineUnit({
+  key: 'find_project',
+  displayName: 'Find Project',
+  description: 'Search Jira projects by name or key.',
+  category: 'data',
+  version: 1,
+  auth: { type: 'oauth2', required: true },
+  retry: { maxAttempts: 3, backoffMs: 250 },
+  inputs: z.object({
+    query: z.string().optional().meta({
+      title: 'Query',
+      description: 'Optional name/key fragment to filter projects.',
+    }),
+    maxResults: z.number().int().min(1).max(100).default(50).meta({ title: 'Max Results' }),
+  }),
+  outputs: z.object({
+    projects: z.array(
+      z.object({
+        id: z.string(),
+        key: z.string(),
+        name: z.string(),
+        project_type: z.string(),
+      }),
+    ),
+  }),
+  run: async (ctx) => {
+    const cloudId = await resolveCloudId(ctx);
+    const query: Record<string, string> = { maxResults: String(ctx.inputs.maxResults) };
+    if (ctx.inputs.query) query.query = ctx.inputs.query;
+    const res = await jiraApi(ctx, cloudId, '/rest/api/3/project/search', { query });
+    const body = await res.json<{
+      values?: { id?: string; key?: string; name?: string; projectTypeKey?: string }[];
+    }>();
+    return {
+      projects: (body.values ?? []).map((p) => ({
+        id: p.id ?? '',
+        key: p.key ?? '',
+        name: p.name ?? '',
+        project_type: p.projectTypeKey ?? '',
+      })),
+    };
+  },
+});
+
 export const jiraUnits = [
   createIssue,
   updateIssue,
@@ -358,4 +615,10 @@ export const jiraUnits = [
   addToSprint,
   getIssue,
   findIssues,
+  addWatcher,
+  addAttachment,
+  logWork,
+  createSprint,
+  findUser,
+  findProject,
 ] as const;

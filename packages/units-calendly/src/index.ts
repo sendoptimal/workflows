@@ -12,7 +12,7 @@ import {
 const pack = defineUnitPack({
   key: 'calendly',
   displayName: 'Calendly',
-  version: '1.0.0',
+  version: '1.1.0',
   iconUrl: 'https://www.google.com/s2/favicons?domain=calendly.com&sz=64',
   oauthProviders: [calendlyOAuth],
   units: [...calendlyUnits],

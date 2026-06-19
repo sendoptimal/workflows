@@ -163,7 +163,7 @@ interface GmailPart {
   mimeType?: string;
   filename?: string;
   headers?: GmailHeader[];
-  body?: { data?: string; size?: number };
+  body?: { data?: string; size?: number; attachmentId?: string };
   parts?: GmailPart[];
 }
 export interface GmailMessage {
@@ -231,6 +231,129 @@ export function parseMessage(full: GmailMessage): ParsedMessage {
     bodyText: acc.text,
     bodyHtml: acc.html,
   };
+}
+
+// ─── Attachments ──────────────────────────────────────────────────────────────
+
+export interface GmailAttachmentRef {
+  filename: string;
+  mimeType: string;
+  size: number;
+  attachmentId: string;
+}
+
+export const attachmentItemSchema = z.object({
+  messageId: z.string().nullable(),
+  threadId: z.string().nullable(),
+  attachmentId: z.string(),
+  filename: z.string(),
+  mimeType: z.string(),
+  size: z.number(),
+  // Basic message headers so the data picker can show context per attachment.
+  from: z.string().nullable(),
+  to: z.string().nullable(),
+  subject: z.string().nullable(),
+  date: z.string().nullable(),
+  internalDate: z.string().nullable(),
+});
+export type AttachmentItem = z.infer<typeof attachmentItemSchema>;
+
+/** Recursively collect every attachment part (has a filename + an attachmentId). */
+export function collectAttachments(part: GmailPart | undefined): GmailAttachmentRef[] {
+  const out: GmailAttachmentRef[] = [];
+  const walk = (p: GmailPart | undefined): void => {
+    if (!p) return;
+    const filename = p.filename ?? '';
+    const attachmentId = p.body?.attachmentId;
+    if (filename.length > 0 && attachmentId) {
+      out.push({
+        filename,
+        mimeType: p.mimeType ?? 'application/octet-stream',
+        size: p.body?.size ?? 0,
+        attachmentId,
+      });
+    }
+    if (p.parts) for (const c of p.parts) walk(c);
+  };
+  walk(part);
+  return out;
+}
+
+// ─── Generic message-list poll ────────────────────────────────────────────────
+
+/** Hydrate one message id to a ParsedMessage. */
+async function fetchMessage(
+  ctx: { connection: unknown; fetch: SafeFetch },
+  id: string,
+): Promise<ParsedMessage> {
+  const res = await gmailFetch(
+    ctx,
+    `${GMAIL}/users/${USER}/messages/${encodeURIComponent(id)}?format=full`,
+  );
+  return parseMessage(await res.json<GmailMessage>());
+}
+
+/** Build a `messages.list` URL with the search filters applied. */
+function listUrl(opts: { q?: string; labelIds?: string[] }, pageToken?: string): string {
+  const params = new URLSearchParams({ maxResults: '100' });
+  if (opts.q && opts.q.length > 0) params.set('q', opts.q);
+  for (const id of opts.labelIds ?? []) params.append('labelIds', id);
+  if (pageToken) params.set('pageToken', pageToken);
+  return `${GMAIL}/users/${USER}/messages?${params.toString()}`;
+}
+
+/** Hard cap on pages walked per poll, so a huge mailbox can't run unbounded. */
+const MAX_POLL_PAGES = 20;
+
+/**
+ * Lists messages matching a Gmail search (`q` and/or `labelIds`) newest-first
+ * and watermarks on `internalDate` (epoch ms as a string). First poll baselines
+ * (emits nothing) off just the newest message; later polls PAGINATE — hydrating
+ * messages until one is at/under the cursor (the list is reverse-chronological,
+ * so everything after it is older) — then emit the new ones oldest-first. This
+ * paging is what keeps a burst of >100 new messages between polls from being
+ * silently dropped. Mirrors the Jira `ms`-watermark cursor shape.
+ */
+export async function pollMessages(
+  ctx: { connection: unknown; fetch: SafeFetch; cursor: string | null },
+  opts: { q?: string; labelIds?: string[] },
+): Promise<{ items: ParsedMessage[]; nextCursor: string | null }> {
+  const stamp = (m: ParsedMessage) => Number(m.internalDate) || 0;
+
+  // First poll: baseline to the newest matching message without scanning the mailbox.
+  if (ctx.cursor === null) {
+    const listRes = await gmailFetch(ctx, listUrl(opts));
+    const newest = (await listRes.json<{ messages?: { id: string }[] }>()).messages?.[0]?.id;
+    const maxStamp = newest ? stamp(await fetchMessage(ctx, newest)) : 0;
+    return { items: [], nextCursor: String(maxStamp) };
+  }
+
+  const cur = Number(ctx.cursor) || 0;
+  const fresh: ParsedMessage[] = [];
+  let maxStamp = cur;
+  let pageToken: string | undefined;
+  let pages = 0;
+  let crossedCursor = false;
+  do {
+    const listRes = await gmailFetch(ctx, listUrl(opts, pageToken));
+    const list = await listRes.json<{ messages?: { id: string }[]; nextPageToken?: string }>();
+    for (const m of list.messages ?? []) {
+      const parsed = await fetchMessage(ctx, m.id);
+      const s = stamp(parsed);
+      if (s > cur) {
+        fresh.push(parsed);
+        if (s > maxStamp) maxStamp = s;
+      } else {
+        crossedCursor = true; // reverse-chronological: nothing further is newer
+        break;
+      }
+    }
+    pageToken = list.nextPageToken;
+    pages += 1;
+  } while (pageToken && !crossedCursor && pages < MAX_POLL_PAGES);
+
+  fresh.sort((a, b) => stamp(a) - stamp(b));
+  return { items: fresh, nextCursor: String(maxStamp) };
 }
 
 /** Applies a `fromPattern` post-filter: `/regex/` → regex on From, else substring (case-insensitive). */

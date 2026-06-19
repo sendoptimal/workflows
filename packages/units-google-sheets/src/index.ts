@@ -31,8 +31,12 @@ import {
   sheetsFormatCellRange,
   sheetsSetDataValidation,
   sheetsUpdateValues,
+  sheetsFormatRow,
+  sheetsCreateConditionalFormatRule,
+  sheetsFindOrCreateWorksheet,
+  sheetsFindOrCreateRow,
 } from './units.js';
-import { newSheetRow } from './triggers.js';
+import { newSheetRow, newSpreadsheet, newOrUpdatedSheetRow, newWorksheet } from './triggers.js';
 
 const pack = defineUnitPack({
   key: 'google_sheets',
@@ -71,9 +75,13 @@ const pack = defineUnitPack({
     sheetsFormatCellRange,
     sheetsSetDataValidation,
     sheetsUpdateValues,
+    sheetsFormatRow,
+    sheetsCreateConditionalFormatRule,
+    sheetsFindOrCreateWorksheet,
+    sheetsFindOrCreateRow,
   ],
-  triggers: [newSheetRow],
+  triggers: [newSheetRow, newSpreadsheet, newOrUpdatedSheetRow, newWorksheet],
 });
 
 export default pack;
-export { googleSheetsOAuth, newSheetRow };
+export { googleSheetsOAuth, newSheetRow, newSpreadsheet, newOrUpdatedSheetRow, newWorksheet };

@@ -8,15 +8,21 @@ import { defineAuthScheme } from '@ncb/sdk';
  *
  * 1. Bot token (Web API) — full power: any channel, DMs, threads, Block Kit.
  *    Docs: https://docs.slack.dev/authentication/tokens (bot tokens start `xoxb-`).
- *    Scopes the units here need (add them under "OAuth & Permissions" on your
- *    app at https://api.slack.com/apps):
- *      - chat:write       — post messages (chat.postMessage / chat.update)
- *      - channels:read     — list public channels (conversations.list)
- *      - groups:read       — list private channels
+ *    Scopes the units/triggers here need (add them under "OAuth & Permissions"
+ *    on your app at https://api.slack.com/apps):
+ *      - chat:write        — post/update/delete/schedule messages
+ *      - channels:read      — list public channels (conversations.list)
+ *      - groups:read        — list private channels
  *      - im:read, mpim:read — list DMs / group DMs in the channel picker
- *      - im:write          — open a DM channel (conversations.open) for Send DM
- *      - users:read        — list users for the user picker
+ *      - im:write           — open a DM channel (conversations.open) for Send DM
+ *      - users:read         — list users for the user picker
+ *      - users:read.email   — Find User by Email (users.lookupByEmail)
  *      - reactions:write    — add emoji reactions
+ *      - channels:manage, groups:write — create/archive channels, invite/remove
+ *                             members, set topic (public + private)
+ *      - channels:history, groups:history, im:history, mpim:history — read
+ *                             messages for the New Message trigger, Get Message,
+ *                             and Retrieve Thread Messages
  *    Scope refs: https://docs.slack.dev/reference/scopes
  */
 export const slackBotToken = defineAuthScheme({

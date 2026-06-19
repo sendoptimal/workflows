@@ -1,7 +1,7 @@
 import { defineUnitPack } from '@ncb/sdk';
 import { googleFormsOAuth } from './auth.js';
 import { googleFormsUnits } from './units.js';
-import { newFormResponse } from './triggers.js';
+import { newFormResponse, newFormResponseCreated } from './triggers.js';
 
 const pack = defineUnitPack({
   key: 'google_forms',
@@ -10,7 +10,7 @@ const pack = defineUnitPack({
   iconUrl: 'https://www.gstatic.com/images/branding/product/1x/forms_2020q4_48dp.png',
   oauthProviders: [googleFormsOAuth],
   units: [...googleFormsUnits],
-  triggers: [newFormResponse],
+  triggers: [newFormResponse, newFormResponseCreated],
 });
 
 export default pack;

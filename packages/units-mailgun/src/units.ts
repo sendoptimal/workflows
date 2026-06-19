@@ -187,6 +187,91 @@ export const validateEmail = defineUnit({
   },
 });
 
+// ─── Bulk Email Validation ──────────────────────────────────────────────────
+//
+// Mailgun's bulk validation API (v4) takes a *file upload* — there is no
+// JSON/form alternative — so we hand-build a tiny multipart/form-data body
+// (`ctx.fetch` accepts a string body). A job is identified by a caller-chosen
+// name (`listId`); results are fetched later via Get Bulk Validation Results.
+
+/** Fixed boundary; safe because our payload is a CSV of email addresses. */
+const MULTIPART_BOUNDARY = '----wishflowMailgunBoundary7MA4YWxkTrZu0gW';
+
+export const validateEmailBulk = defineUnit({
+  key: 'validate_email_bulk',
+  displayName: 'Bulk Email Validation',
+  description: 'Start a bulk email-validation job from a list of addresses.',
+  category: 'data',
+  version: 1,
+  auth: { type: 'apiKey', required: true },
+  inputs: z.object({
+    listId: z.string().min(1).meta({
+      title: 'Job Name',
+      description:
+        'A name identifying this bulk job (used to fetch results later), e.g. "q3-leads".',
+    }),
+    addresses: z.array(z.string().min(3)).min(1).describe('Email addresses to validate in bulk.'),
+  }),
+  outputs: z.unknown(),
+  run: async (ctx) => {
+    // A single-column CSV (header + one address per line) is what the bulk
+    // endpoint expects; CRLF terminators keep strict multipart parsers happy.
+    const csv = ['email', ...ctx.inputs.addresses].join('\n');
+    const body =
+      `--${MULTIPART_BOUNDARY}\r\n` +
+      'Content-Disposition: form-data; name="file"; filename="emails.csv"\r\n' +
+      'Content-Type: text/csv\r\n\r\n' +
+      `${csv}\r\n` +
+      `--${MULTIPART_BOUNDARY}--\r\n`;
+    const res = await ctx.fetch(
+      `${baseUrl(ctx.connection)}/v4/address/validate/bulk/${encodeURIComponent(ctx.inputs.listId)}`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: authHeader(ctx.connection),
+          'Content-Type': `multipart/form-data; boundary=${MULTIPART_BOUNDARY}`,
+        },
+        body,
+      },
+    );
+    await assertOk(res, {
+      provider: 'Mailgun',
+      action: 'start bulk validation',
+      hint: mailgunHint,
+    });
+    return res.json();
+  },
+});
+
+export const getBulkValidationResults = defineUnit({
+  key: 'get_bulk_validation_results',
+  displayName: 'Get Bulk Validation Results',
+  description: 'Fetch the status, summary, and download links for a bulk email-validation job.',
+  category: 'data',
+  version: 1,
+  auth: { type: 'apiKey', required: true },
+  retry: { maxAttempts: 3, backoffMs: 250 },
+  inputs: z.object({
+    listId: z.string().min(1).meta({
+      title: 'Job Name',
+      description: 'The name of the bulk validation job to look up.',
+    }),
+  }),
+  outputs: z.unknown(),
+  run: async (ctx) => {
+    const res = await ctx.fetch(
+      `${baseUrl(ctx.connection)}/v4/address/validate/bulk/${encodeURIComponent(ctx.inputs.listId)}`,
+      { headers: { Authorization: authHeader(ctx.connection) } },
+    );
+    await assertOk(res, {
+      provider: 'Mailgun',
+      action: 'get bulk validation results',
+      hint: mailgunHint,
+    });
+    return res.json();
+  },
+});
+
 // ─── Mailing lists ──────────────────────────────────────────────────────────
 
 export const createMailingList = defineUnit({
@@ -294,6 +379,8 @@ export const removeListMember = defineUnit({
 export const mailgunUnits = [
   sendEmail,
   validateEmail,
+  validateEmailBulk,
+  getBulkValidationResults,
   createMailingList,
   addListMember,
   removeListMember,

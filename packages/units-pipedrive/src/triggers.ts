@@ -27,7 +27,17 @@ const PIPEDRIVE_USER = 'wishflow';
 
 const MANAGE_SCOPES = ['webhooks:full'] as const;
 
-type EventObject = 'deal' | 'person' | 'organization' | 'activity' | 'note';
+// Webhooks v2 supports these event objects (verified: pipedrive.readme.io
+// guide-for-webhooks-v2). We expose the ones with a clear flow use-case.
+type EventObject =
+  | 'deal'
+  | 'person'
+  | 'organization'
+  | 'activity'
+  | 'note'
+  | 'lead'
+  | 'project'
+  | 'product';
 type EventAction = 'create' | 'change' | 'delete';
 
 /** OAuth tokens carry the company's api domain in `api_domain`; fall back to the default host. */
@@ -151,6 +161,17 @@ function makeStatusTransitionFilter(target: 'won' | 'lost') {
     const p = payload as { data?: { status?: unknown }; previous?: { status?: unknown } } | null;
     return p?.data?.status === target && p?.previous?.status !== target;
   };
+}
+
+/**
+ * Fires only when a deal's pipeline stage actually changed. Pipedrive emits a
+ * `change` event for any deal edit, so we compare the new `stage_id` against the
+ * `previous` block (present on updates) and drop edits that left the stage alone.
+ */
+function dealStageChangedFilter({ payload }: { payload: unknown }): boolean {
+  const p = payload as { data?: { stage_id?: unknown }; previous?: { stage_id?: unknown } } | null;
+  if (!p?.previous || p.data?.stage_id === undefined) return false;
+  return p.data.stage_id !== p.previous.stage_id;
 }
 
 /**
@@ -339,6 +360,152 @@ export const noteAdded = defineTrigger<z.ZodTypeAny, PipedriveAuth>({
   verify,
   // Notes are served from the v1 endpoint (no v2 list); shape stays identical.
   fetchSamples: makeSamples('note', 'create', '/api/v1/notes?limit=3&sort=update_time%20DESC'),
+  sampleSchema: z.unknown(),
+});
+
+/** Fires when a deal is deleted in Pipedrive. */
+export const dealDeleted = defineTrigger<z.ZodTypeAny, PipedriveAuth>({
+  key: 'deal_deleted',
+  displayName: 'Deal Deleted',
+  type: 'webhook',
+  setupEventLabel: 'Trigger',
+  manageScopes: [...MANAGE_SCOPES],
+  register: makeRegister('deal', 'delete'),
+  unregister,
+  verify,
+  dedupeKey: webhookDedupe,
+  // Delete payloads carry data:null; sample recent deals so the picker has fields.
+  fetchSamples: makeSamples(
+    'deal',
+    'delete',
+    '/api/v2/deals?limit=3&sort_by=update_time&sort_direction=desc',
+  ),
+  sampleSchema: z.unknown(),
+});
+
+/**
+ * Fires when a deal moves to a different pipeline stage. Subscribes to deal
+ * `change` events; the filter keeps only deliveries where `stage_id` changed.
+ */
+export const dealStageChanged = defineTrigger<z.ZodTypeAny, PipedriveAuth>({
+  key: 'deal_stage_changed',
+  displayName: 'Updated Deal Stage',
+  type: 'webhook',
+  setupEventLabel: 'Trigger',
+  manageScopes: [...MANAGE_SCOPES],
+  register: makeRegister('deal', 'change'),
+  unregister,
+  verify,
+  dedupeKey: webhookDedupe,
+  filter: dealStageChangedFilter,
+  fetchSamples: makeSamples(
+    'deal',
+    'change',
+    '/api/v2/deals?limit=3&sort_by=update_time&sort_direction=desc',
+  ),
+  sampleSchema: z.unknown(),
+});
+
+/** Fires when an organization is updated in Pipedrive. */
+export const organizationUpdated = defineTrigger<z.ZodTypeAny, PipedriveAuth>({
+  key: 'organization_updated',
+  displayName: 'Organization Updated',
+  type: 'webhook',
+  setupEventLabel: 'Trigger',
+  manageScopes: [...MANAGE_SCOPES],
+  register: makeRegister('organization', 'change'),
+  unregister,
+  verify,
+  dedupeKey: webhookDedupe,
+  fetchSamples: makeSamples(
+    'organization',
+    'change',
+    '/api/v2/organizations?limit=3&sort_by=update_time&sort_direction=desc',
+  ),
+  sampleSchema: z.unknown(),
+});
+
+/** Fires when a person is deleted in Pipedrive. */
+export const personDeleted = defineTrigger<z.ZodTypeAny, PipedriveAuth>({
+  key: 'person_deleted',
+  displayName: 'Person Deleted',
+  type: 'webhook',
+  setupEventLabel: 'Trigger',
+  manageScopes: [...MANAGE_SCOPES],
+  register: makeRegister('person', 'delete'),
+  unregister,
+  verify,
+  dedupeKey: webhookDedupe,
+  fetchSamples: makeSamples(
+    'person',
+    'delete',
+    '/api/v2/persons?limit=3&sort_by=update_time&sort_direction=desc',
+  ),
+  sampleSchema: z.unknown(),
+});
+
+/** Fires when an activity is updated in Pipedrive. */
+export const activityUpdated = defineTrigger<z.ZodTypeAny, PipedriveAuth>({
+  key: 'activity_updated',
+  displayName: 'Activity Updated',
+  type: 'webhook',
+  setupEventLabel: 'Trigger',
+  manageScopes: [...MANAGE_SCOPES],
+  register: makeRegister('activity', 'change'),
+  unregister,
+  verify,
+  dedupeKey: webhookDedupe,
+  fetchSamples: makeSamples(
+    'activity',
+    'change',
+    '/api/v2/activities?limit=3&sort_by=update_time&sort_direction=desc',
+  ),
+  sampleSchema: z.unknown(),
+});
+
+/** Fires when a new lead is created in Pipedrive. */
+export const leadAdded = defineTrigger<z.ZodTypeAny, PipedriveAuth>({
+  key: 'lead_added',
+  displayName: 'New Lead',
+  type: 'webhook',
+  setupEventLabel: 'Trigger',
+  manageScopes: [...MANAGE_SCOPES],
+  register: makeRegister('lead', 'create'),
+  unregister,
+  verify,
+  dedupeKey: webhookDedupe,
+  // Leads list is served from v1 (no v2 list endpoint); envelope stays identical.
+  fetchSamples: makeSamples('lead', 'create', '/api/v1/leads?limit=3'),
+  sampleSchema: z.unknown(),
+});
+
+/** Fires when a lead is updated in Pipedrive. */
+export const leadUpdated = defineTrigger<z.ZodTypeAny, PipedriveAuth>({
+  key: 'lead_updated',
+  displayName: 'Updated Lead',
+  type: 'webhook',
+  setupEventLabel: 'Trigger',
+  manageScopes: [...MANAGE_SCOPES],
+  register: makeRegister('lead', 'change'),
+  unregister,
+  verify,
+  dedupeKey: webhookDedupe,
+  fetchSamples: makeSamples('lead', 'change', '/api/v1/leads?limit=3'),
+  sampleSchema: z.unknown(),
+});
+
+/** Fires when a new project is created in Pipedrive. */
+export const projectAdded = defineTrigger<z.ZodTypeAny, PipedriveAuth>({
+  key: 'project_added',
+  displayName: 'New Project',
+  type: 'webhook',
+  setupEventLabel: 'Trigger',
+  manageScopes: [...MANAGE_SCOPES],
+  register: makeRegister('project', 'create'),
+  unregister,
+  verify,
+  dedupeKey: webhookDedupe,
+  fetchSamples: makeSamples('project', 'create', '/api/v2/projects?limit=3'),
   sampleSchema: z.unknown(),
 });
 

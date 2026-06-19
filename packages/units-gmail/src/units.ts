@@ -10,6 +10,7 @@ import {
   parseMessage,
   parsedMessageSchema,
   sendResultSchema,
+  collectAttachments,
   type GmailMessage,
 } from './gmail.js';
 
@@ -420,15 +421,189 @@ export const gmailCreateLabel = defineUnit({
   },
 });
 
+export const gmailCreateDraftReply = defineUnit({
+  key: 'gmail_create_draft_reply',
+  displayName: 'Create Draft Reply',
+  description:
+    'Create a draft that replies to an existing message, kept threaded with proper headers.',
+  iconUrl: ICON,
+  category: 'communication',
+  version: 1,
+  auth: { type: 'oauth2', required: true },
+  inputs: z.object({
+    messageId: z.string().meta({ title: 'Message ID', description: 'The message to reply to' }),
+    bodyText: z.string().optional().meta({ title: 'Body (plain text)' }),
+    bodyHtml: z.string().optional().meta({
+      title: 'Body (HTML)',
+      description: 'If set, drafted as text/html instead of plain text',
+    }),
+  }),
+  outputs: z.object({ id: z.string(), message: sendResultSchema }),
+  run: async (ctx) => {
+    const { messageId, bodyText, bodyHtml } = ctx.inputs;
+    // Read original headers to build a correctly-threaded reply draft.
+    const metaRes = await gmailFetch(
+      ctx,
+      `${GMAIL}/users/${USER}/messages/${encodeURIComponent(messageId)}?format=metadata&metadataHeaders=Subject&metadataHeaders=Message-ID&metadataHeaders=References&metadataHeaders=From&metadataHeaders=Reply-To`,
+    );
+    const original = await metaRes.json<GmailMessage & { threadId?: string }>();
+    const headers = original.payload?.headers ?? [];
+    const get = (name: string): string | undefined =>
+      headers.find((h) => h.name.toLowerCase() === name.toLowerCase())?.value;
+    const subject = get('Subject') ?? '';
+    const messageIdHeader = get('Message-ID');
+    const references = get('References');
+    const replyTo = get('Reply-To') ?? get('From') ?? '';
+    const replySubject = /^re:/i.test(subject) ? subject : `Re: ${subject}`;
+    const extraHeaders: Record<string, string> = {};
+    if (messageIdHeader) {
+      extraHeaders['In-Reply-To'] = messageIdHeader;
+      extraHeaders.References = references ? `${references} ${messageIdHeader}` : messageIdHeader;
+    }
+    const raw = buildRaw({ to: replyTo, subject: replySubject, bodyText, bodyHtml, extraHeaders });
+    const message: Record<string, unknown> = { raw };
+    if (original.threadId) message.threadId = original.threadId;
+    const res = await gmailFetch(ctx, `${GMAIL}/users/${USER}/drafts`, {
+      method: 'POST',
+      headers: jsonH(ctx),
+      body: JSON.stringify({ message }),
+    });
+    return res.json();
+  },
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// ATTACHMENTS
+// ═══════════════════════════════════════════════════════════════════════════════
+
+export const gmailGetAttachment = defineUnit({
+  key: 'gmail_get_attachment',
+  displayName: 'Get Attachment by Filename',
+  description: 'Find an attachment on a message by filename and return its base64 data + metadata.',
+  iconUrl: ICON,
+  category: 'communication',
+  version: 1,
+  auth: { type: 'oauth2', required: true },
+  retry: { maxAttempts: 3, backoffMs: 500 },
+  inputs: z.object({
+    messageId: z.string().meta({ title: 'Message ID' }),
+    filename: z.string().meta({
+      title: 'Filename',
+      description: 'Attachment filename to fetch (exact match, case-insensitive)',
+    }),
+  }),
+  outputs: z.object({
+    messageId: z.string(),
+    attachmentId: z.string(),
+    filename: z.string(),
+    mimeType: z.string(),
+    size: z.number(),
+    // base64url data as returned by Gmail messages.attachments.get.
+    data: z.string(),
+  }),
+  run: async (ctx) => {
+    const { messageId, filename } = ctx.inputs;
+    const msgRes = await gmailFetch(
+      ctx,
+      `${GMAIL}/users/${USER}/messages/${encodeURIComponent(messageId)}?format=full`,
+    );
+    const full = await msgRes.json<GmailMessage>();
+    const refs = collectAttachments(full.payload);
+    const wanted = filename.toLowerCase();
+    const ref = refs.find((r) => r.filename.toLowerCase() === wanted);
+    if (!ref) {
+      const names = refs.map((r) => r.filename).join(', ') || '(none)';
+      throw new Error(`No attachment named "${filename}" on message ${messageId}. Found: ${names}`);
+    }
+    const attRes = await gmailFetch(
+      ctx,
+      `${GMAIL}/users/${USER}/messages/${encodeURIComponent(messageId)}/attachments/${encodeURIComponent(ref.attachmentId)}`,
+    );
+    const att = await attRes.json<{ data?: string; size?: number }>();
+    return {
+      messageId,
+      attachmentId: ref.attachmentId,
+      filename: ref.filename,
+      mimeType: ref.mimeType,
+      size: att.size ?? ref.size,
+      data: att.data ?? '',
+    };
+  },
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// FIND OR SEND
+// ═══════════════════════════════════════════════════════════════════════════════
+
+export const gmailFindOrSendEmail = defineUnit({
+  key: 'gmail_find_or_send_email',
+  displayName: 'Find or Send Email',
+  description: 'Search for an email matching a query; if none is found, send a new email.',
+  iconUrl: ICON,
+  category: 'communication',
+  version: 1,
+  auth: { type: 'oauth2', required: true },
+  inputs: z.object({
+    query: z.string().meta({
+      title: 'Search Query',
+      description: 'Gmail search used to look for an existing email, e.g. subject:invoice',
+    }),
+    to: z
+      .string()
+      .meta({ title: 'To', description: 'Recipient email address(es), comma-separated' }),
+    cc: z.string().optional().meta({ title: 'Cc' }),
+    bcc: z.string().optional().meta({ title: 'Bcc' }),
+    subject: z.string().meta({ title: 'Subject' }),
+    bodyText: z.string().optional().meta({ title: 'Body (plain text)' }),
+    bodyHtml: z.string().optional().meta({
+      title: 'Body (HTML)',
+      description: 'If set, sent as text/html instead of plain text',
+    }),
+  }),
+  outputs: z.object({
+    found: z.boolean(),
+    message: parsedMessageSchema.nullable(),
+    sent: sendResultSchema.nullable(),
+  }),
+  run: async (ctx) => {
+    const { query, to, cc, bcc, subject, bodyText, bodyHtml } = ctx.inputs;
+    // Look for an existing match (mirrors gmail_find_email's list+fetch).
+    const params = new URLSearchParams({ q: query, maxResults: '1' });
+    const listRes = await gmailFetch(ctx, `${GMAIL}/users/${USER}/messages?${params.toString()}`);
+    const list = await listRes.json<{ messages?: { id: string }[] }>();
+    const firstId = list.messages?.[0]?.id;
+    if (firstId) {
+      const res = await gmailFetch(
+        ctx,
+        `${GMAIL}/users/${USER}/messages/${encodeURIComponent(firstId)}?format=full`,
+      );
+      const message = parseMessage(await res.json<GmailMessage>());
+      return { found: true, message, sent: null };
+    }
+    // None found — send a new email (mirrors gmail_send).
+    const raw = buildRaw({ to, cc, bcc, subject, bodyText, bodyHtml });
+    const sendRes = await gmailFetch(ctx, `${GMAIL}/users/${USER}/messages/send`, {
+      method: 'POST',
+      headers: jsonH(ctx),
+      body: JSON.stringify({ raw }),
+    });
+    const sent = await sendRes.json<z.infer<typeof sendResultSchema>>();
+    return { found: false, message: null, sent };
+  },
+});
+
 export const gmailUnits = [
   gmailSend,
   gmailCreateDraft,
   gmailReply,
+  gmailCreateDraftReply,
   gmailModifyLabels,
   gmailMarkRead,
   gmailMarkUnread,
   gmailGetMessage,
+  gmailGetAttachment,
   gmailFindEmail,
+  gmailFindOrSendEmail,
   gmailTrash,
   gmailArchive,
   gmailCreateLabel,

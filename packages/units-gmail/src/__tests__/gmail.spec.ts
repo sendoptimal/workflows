@@ -4,6 +4,7 @@ import {
   base64UrlDecode,
   parseMessage,
   matchesFrom,
+  collectAttachments,
   type GmailMessage,
 } from '../gmail.js';
 
@@ -85,6 +86,42 @@ describe('parseMessage', () => {
       payload: { headers: [{ name: 'subject', value: 'lower' }] },
     });
     expect(parsed.subject).toBe('lower');
+  });
+});
+
+describe('collectAttachments', () => {
+  it('recursively collects parts with a filename and attachmentId, skipping inline bodies', () => {
+    const payload: GmailMessage['payload'] = {
+      mimeType: 'multipart/mixed',
+      parts: [
+        { mimeType: 'text/plain', body: { data: 'aGk', size: 2 } },
+        {
+          mimeType: 'multipart/related',
+          parts: [
+            {
+              mimeType: 'application/pdf',
+              filename: 'invoice.pdf',
+              body: { attachmentId: 'att-1', size: 1234 },
+            },
+          ],
+        },
+        {
+          mimeType: 'image/png',
+          filename: 'logo.png',
+          body: { attachmentId: 'att-2', size: 999 },
+        },
+      ],
+    };
+    const atts = collectAttachments(payload);
+    expect(atts).toEqual([
+      { filename: 'invoice.pdf', mimeType: 'application/pdf', size: 1234, attachmentId: 'att-1' },
+      { filename: 'logo.png', mimeType: 'image/png', size: 999, attachmentId: 'att-2' },
+    ]);
+  });
+
+  it('returns an empty array when there are no attachments', () => {
+    expect(collectAttachments({ mimeType: 'text/plain', body: { data: 'aGk' } })).toEqual([]);
+    expect(collectAttachments(undefined)).toEqual([]);
   });
 });
 

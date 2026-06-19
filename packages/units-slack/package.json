@@ -1,8 +1,8 @@
 {
   "name": "@ncb/units-slack",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
-  "description": "Slack unit pack: bot-token (Web API) and incoming-webhook auth, channel/DM messages with Block Kit formatting.",
+  "description": "Slack unit pack: bot-token (Web API) + incoming-webhook auth; messaging/channel/lookup actions with Block Kit, plus polling triggers for new messages and channels.",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

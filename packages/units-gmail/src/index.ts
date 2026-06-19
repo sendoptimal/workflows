@@ -1,7 +1,7 @@
 import { defineUnitPack } from '@ncb/sdk';
 import { gmailOAuth } from './auth.js';
 import { gmailUnits } from './units.js';
-import { newEmail } from './triggers.js';
+import { gmailTriggers } from './triggers.js';
 
 const ICON = 'https://www.gstatic.com/images/branding/product/1x/gmail_2020q4_48dp.png';
 
@@ -12,7 +12,7 @@ const pack = defineUnitPack({
   iconUrl: ICON,
   oauthProviders: [gmailOAuth],
   units: [...gmailUnits],
-  triggers: [newEmail],
+  triggers: [...gmailTriggers],
 });
 
 export default pack;
