@@ -21,7 +21,11 @@ describe('verifyWebhookSignature', () => {
   });
 
   it('rejects a wrong signature', () => {
-    expect(verifyWebhookSignature(secret, body, sig.replace(/.$/, '0'))).toBe(false);
+    // Flip the last hex digit deterministically: replacing it with a fixed
+    // char (e.g. '0') is flaky because the random secret's signature ends in
+    // '0' ~1/16 of the time, making the "wrong" signature equal the real one.
+    const wrong = sig.slice(0, -1) + (sig.endsWith('0') ? '1' : '0');
+    expect(verifyWebhookSignature(secret, body, wrong)).toBe(false);
   });
 
   it('rejects a wrong-length signature', () => {

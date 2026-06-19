@@ -65,7 +65,10 @@ describe.skipIf(!dbUp)('webhook fan-out ingress (connection-scoped)', () => {
   const secret = `whsec_${randomBytes(8).toString('hex')}`;
   const publicId = randomBytes(32).toString('hex');
   const kek: KekProvider = staticKekProvider(generateKek(), 1);
-  const db = getPrismaClient();
+  // Resolved in beforeAll, not here: the describe body runs at collection time
+  // even when the suite is skipped, and getPrismaClient() throws when
+  // DATABASE_URL is unset (e.g. CI without a DB). Deferring keeps skipIf clean.
+  let db: ReturnType<typeof getPrismaClient>;
 
   let app: FastifyInstance;
   let enqueued: EnqueueInput[] = [];
@@ -99,6 +102,7 @@ describe.skipIf(!dbUp)('webhook fan-out ingress (connection-scoped)', () => {
   }
 
   beforeAll(async () => {
+    db = getPrismaClient();
     const { registry } = await bootRegistry();
     const packVersion = registry.listPacks().find((p) => p.key === 'stripe')?.version;
     if (!packVersion) throw new Error('stripe pack not registered');
