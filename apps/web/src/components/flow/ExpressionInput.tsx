@@ -48,7 +48,7 @@ export function ExpressionInput({
   const tokenStep = tokenIdx >= 0 ? upstream[tokenIdx] : undefined;
   const tokenStepLabel = tokenStep?.displayName ?? 'Previous step';
   const tokenFieldLabel = parsed?.path
-    ? humanizeKey(parsed.path.split('.').pop() || parsed.path)
+    ? humanizeKey(parsed.path.split('.').pop() ?? parsed.path)
     : 'Output';
 
   // Click-outside to close picker
