@@ -8,8 +8,16 @@
 // them here.
 
 generator client {
-  provider = "prisma-client"
-  output   = "../src/generated/client"
+  provider            = "prisma-client"
+  output              = "../src/generated/client"
+  // Node ESM (this package is "type": "module") requires explicit file
+  // extensions in import specifiers. Without this, the generated client emits
+  // extensionless imports (e.g. `from './enums'`) that tsc keeps as-is, so the
+  // compiled Lambda/worker bundle crashes at runtime with ERR_MODULE_NOT_FOUND.
+  // `tsx` (dev) tolerates extensionless imports, which is why it only surfaces
+  // in the built image.
+  moduleFormat        = "esm"
+  importFileExtension = "js"
 }
 
 datasource db {
