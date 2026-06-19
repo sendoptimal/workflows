@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseWorkerRole } from '../lib/worker-role.js';
+import { parseWorkerRole, roleNeedsKeepAlive } from '../lib/worker-role.js';
 import { parseRedisUrl } from '../lib/redis-connection.js';
 
 describe('parseWorkerRole', () => {
@@ -20,6 +20,21 @@ describe('parseWorkerRole', () => {
   });
 });
 
+describe('roleNeedsKeepAlive', () => {
+  it('is true only for the cron-only refresher role', () => {
+    // refresher mounts no BullMQ worker, so its unref'd cron timers would let
+    // the event loop drain — it needs an explicit heartbeat.
+    expect(roleNeedsKeepAlive('refresher')).toBe(true);
+  });
+
+  it("is false for roles backed by a BullMQ worker (ref'd Redis socket)", () => {
+    expect(roleNeedsKeepAlive('runs')).toBe(false);
+    expect(roleNeedsKeepAlive('triggers')).toBe(false);
+    expect(roleNeedsKeepAlive('poller')).toBe(false);
+    expect(roleNeedsKeepAlive('all')).toBe(false);
+  });
+});
+
 describe('parseRedisUrl', () => {
   it('extracts host, port, db, credentials', () => {
     const c = parseRedisUrl('redis://user:pass@redis.internal:6380/3');
@@ -37,5 +52,15 @@ describe('parseRedisUrl', () => {
     expect(c.db).toBe(0);
     expect(c.password).toBeUndefined();
     expect(c.username).toBeUndefined();
+  });
+
+  it('enables TLS for rediss:// (Upstash) and leaves redis:// plaintext', () => {
+    const secure = parseRedisUrl('rediss://default:tok@native-firefly-111762.upstash.io:6379');
+    expect(secure.tls).toEqual({});
+    expect(secure.host).toBe('native-firefly-111762.upstash.io');
+    expect(secure.password).toBe('tok');
+
+    const plain = parseRedisUrl('redis://localhost:6379');
+    expect(plain.tls).toBeUndefined();
   });
 });

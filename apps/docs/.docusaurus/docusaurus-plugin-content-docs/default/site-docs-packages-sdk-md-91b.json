@@ -1,0 +1,27 @@
+{
+  "id": "packages/sdk",
+  "title": "@ncb/sdk",
+  "description": "The public-shape API that every unit pack is built against. Internal-only — there is no external developer SDK. The SDK is a type contract; the engine injects concrete implementations of those types at runtime.",
+  "source": "@site/docs/packages/sdk.md",
+  "sourceDirName": "packages",
+  "slug": "/packages/sdk",
+  "permalink": "/packages/sdk",
+  "draft": false,
+  "unlisted": false,
+  "tags": [],
+  "version": "current",
+  "sidebarPosition": 1,
+  "frontMatter": {
+    "sidebar_position": 1,
+    "title": "@ncb/sdk"
+  },
+  "sidebar": "mainSidebar",
+  "previous": {
+    "title": "apps/worker",
+    "permalink": "/apps/worker"
+  },
+  "next": {
+    "title": "@ncb/units-utils",
+    "permalink": "/packages/units-utils"
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "id": "packages/ui",
+  "title": "@ncb/ui",
+  "description": "Reusable React components consumed by apps/web and by the public /surveys/:id page bundle.",
+  "source": "@site/docs/packages/ui.md",
+  "sourceDirName": "packages",
+  "slug": "/packages/ui",
+  "permalink": "/packages/ui",
+  "draft": false,
+  "unlisted": false,
+  "tags": [],
+  "version": "current",
+  "sidebarPosition": 9,
+  "frontMatter": {
+    "sidebar_position": 9,
+    "title": "@ncb/ui"
+  },
+  "sidebar": "mainSidebar",
+  "previous": {
+    "title": "@ncb/shared",
+    "permalink": "/packages/shared"
+  },
+  "next": {
+    "title": "@ncb/config",
+    "permalink": "/packages/config"
+  }
+}

@@ -11,36 +11,14 @@ export function prismaTriggerStore(): TriggerStore {
     async listTimeBasedTriggers() {
       const rows = await prisma.trigger.findMany({
         where: { type: { in: ['schedule', 'polling'] }, status: 'active' },
-        select: {
-          id: true,
-          orgId: true,
-          projectId: true,
-          flowId: true,
-          env: true,
-          status: true,
-          type: true,
-          cronExpression: true,
-          timezone: true,
-          pollIntervalSec: true,
-        },
+        select: TRIGGER_SELECT,
       });
       return rows.map(rowToRecord);
     },
     async loadTrigger(triggerId) {
       const row = await prisma.trigger.findUnique({
         where: { id: triggerId },
-        select: {
-          id: true,
-          orgId: true,
-          projectId: true,
-          flowId: true,
-          env: true,
-          status: true,
-          type: true,
-          cronExpression: true,
-          timezone: true,
-          pollIntervalSec: true,
-        },
+        select: TRIGGER_SELECT,
       });
       return row ? rowToRecord(row) : null;
     },
@@ -60,6 +38,27 @@ export function prismaTriggerStore(): TriggerStore {
   };
 }
 
+// Single source of truth for the columns both reads need. packKey/unitKey/
+// connectionId are REQUIRED on the polling hot path: processTriggerJob dispatches
+// the poll with packKey/unitKey, and processPollJob short-circuits to
+// `no_connection` without connectionId — omitting them silently kills every
+// polling trigger.
+const TRIGGER_SELECT = {
+  id: true,
+  orgId: true,
+  projectId: true,
+  flowId: true,
+  env: true,
+  status: true,
+  type: true,
+  cronExpression: true,
+  timezone: true,
+  pollIntervalSec: true,
+  packKey: true,
+  unitKey: true,
+  connectionId: true,
+} as const;
+
 interface RawTriggerRow {
   id: string;
   orgId: string;
@@ -71,6 +70,9 @@ interface RawTriggerRow {
   cronExpression: string | null;
   timezone: string | null;
   pollIntervalSec: number | null;
+  packKey: string | null;
+  unitKey: string | null;
+  connectionId: string | null;
 }
 
 function rowToRecord(r: RawTriggerRow): TriggerRecord {
@@ -88,5 +90,8 @@ function rowToRecord(r: RawTriggerRow): TriggerRecord {
     cronExpression: r.cronExpression,
     timezone: r.timezone,
     pollIntervalSec: r.pollIntervalSec,
+    packKey: r.packKey,
+    unitKey: r.unitKey,
+    connectionId: r.connectionId,
   };
 }

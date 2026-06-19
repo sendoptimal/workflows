@@ -24,9 +24,23 @@ export interface BootRegistryResult {
 
 export async function bootRegistry(
   roots: readonly string[] = defaultWorkspaceRoots(),
+  opts: { allowEmpty?: boolean } = {},
 ): Promise<BootRegistryResult> {
   const discoverer = new WorkspaceDiscoverer(roots);
   const discovered = await discoverer.discover();
+  // Fail fast on an empty registry: a wrong NCB_WORKSPACE_ROOT (common in
+  // containers) makes discovery silently return [], which would boot "successfully"
+  // and then fail EVERY run at unit resolution. A loud boot error is far better
+  // than a fleet that's up but can't execute anything.
+  if (discovered.length === 0 && !opts.allowEmpty) {
+    throw new Error(
+      `[worker:registry] discovered 0 unit packs under roots [${roots.join(', ')}]. ` +
+        `Check NCB_WORKSPACE_ROOT and that packs are built. Set allowEmpty to bypass.`,
+    );
+  }
+  console.warn(
+    `[worker:registry] discovered ${String(discovered.length)} pack(s) under [${roots.join(', ')}]`,
+  );
   const registry = UnitRegistry.fromDiscovered(discovered);
   return { registry, discovered };
 }

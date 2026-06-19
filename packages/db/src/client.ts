@@ -23,4 +23,18 @@ export function getPrismaClient(): PrismaClient {
   return _client;
 }
 
+/**
+ * Close the pooled Postgres connections and drop the singleton. Idempotent —
+ * safe to call when no client was ever created. Call on graceful shutdown so
+ * in-flight queries finish and server-side connections aren't leaked (Prisma
+ * abandons the pool if the process exits without disconnecting).
+ */
+export async function disconnectPrisma(): Promise<void> {
+  if (_client !== undefined) {
+    const client = _client;
+    _client = undefined;
+    await client.$disconnect();
+  }
+}
+
 export type { PrismaClient } from './generated/client/client.js';

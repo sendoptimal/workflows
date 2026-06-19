@@ -206,9 +206,11 @@ resource "aws_appautoscaling_policy" "queue" {
         }
       }
       metrics {
-        id          = "backlog_per_task"
-        label       = "BacklogPerTask"
-        expression  = "depth / MAX([tasks, 1])"
+        id    = "backlog_per_task"
+        label = "BacklogPerTask"
+        # depth / running tasks. If tasks is 0/missing, CloudWatch yields no data
+        # point and target tracking simply doesn't act — no divide-by-zero issue.
+        expression  = "depth / tasks"
         return_data = true
       }
     }

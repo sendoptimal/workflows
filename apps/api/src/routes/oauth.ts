@@ -83,7 +83,7 @@ export function createOAuthRoutes(opts: OAuthRouteOpts = {}): FastifyPluginAsync
         const scopes = q.scopes ? q.scopes.split(/[\s,]+/).filter(Boolean) : provider.scopes;
         const redirectUri = `${app.oauth.callbackBaseUrl}/oauth/callback/${q.packKey}`;
 
-        app.oauth.state.put({
+        await app.oauth.state.put({
           state,
           orgId: activeOrgId,
           projectId: q.projectId,
@@ -139,7 +139,7 @@ export function createOAuthRoutes(opts: OAuthRouteOpts = {}): FastifyPluginAsync
         if (!q.code || !q.state) {
           return reply.code(400).send({ error: 'Missing code or state' });
         }
-        const entry = app.oauth.state.consume(q.state);
+        const entry = await app.oauth.state.consume(q.state);
         if (!entry) return reply.code(400).send({ error: 'Unknown or expired state' });
         if (entry.packKey !== params.packKey) {
           return reply.code(400).send({ error: 'pack/state mismatch' });

@@ -13,9 +13,41 @@ import type { FlowGraph } from '@ncb/engine';
 import {
   createRunQueue,
   createScheduleProducer,
+  parseRedisUrl,
+  RUN_JOB_NAME,
   type RunJobData,
   type ScheduleProducer,
 } from '@ncb/engine/bullmq';
+
+/**
+ * Hard ceiling for any single enqueue/schedule call. The API runs on Lambda
+ * behind API Gateway (29s hard timeout); a frozen→thawed container can hold a
+ * half-open Redis socket, and without a bound a command would block until the
+ * Gateway times out the whole request. We fail fast well under that so the
+ * route returns a clean 5xx and the caller retries — the idempotent jobId means
+ * a retry is a no-op, never a duplicate run.
+ */
+const ENQUEUE_TIMEOUT_MS = Number(process.env.NCB_ENQUEUE_TIMEOUT_MS ?? 10_000);
+
+/** Reject `p` if it doesn't settle within `ms`, so the HTTP path can't hang. */
+function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(`${label} timed out after ${String(ms)}ms`));
+    }, ms);
+    timer.unref?.();
+    p.then(
+      (v) => {
+        clearTimeout(timer);
+        resolve(v);
+      },
+      (e: unknown) => {
+        clearTimeout(timer);
+        reject(e instanceof Error ? e : new Error(String(e)));
+      },
+    );
+  });
+}
 
 export interface EnqueueRunInput {
   orgId: string;
@@ -56,28 +88,6 @@ declare module 'fastify' {
   }
 }
 
-function parseRedisOptions(url: string): {
-  host: string;
-  port: number;
-  password?: string;
-  username?: string;
-  db: number;
-  maxRetriesPerRequest: null;
-  tls?: Record<string, never>;
-} {
-  const u = new URL(url);
-  return {
-    host: u.hostname,
-    port: u.port ? Number(u.port) : 6379,
-    password: u.password || undefined,
-    username: u.username || undefined,
-    db: u.pathname && u.pathname !== '/' ? Number(u.pathname.slice(1)) : 0,
-    maxRetriesPerRequest: null,
-    // `rediss://` → connect over TLS (Upstash requires it).
-    ...(u.protocol === 'rediss:' ? { tls: {} } : {}),
-  };
-}
-
 const enginePluginImpl: FastifyPluginAsync = (app: FastifyInstance) => {
   const redisUrl = process.env.REDIS_URL;
   if (!redisUrl) {
@@ -97,9 +107,17 @@ const enginePluginImpl: FastifyPluginAsync = (app: FastifyInstance) => {
     return Promise.resolve();
   }
 
-  const redisOptions = parseRedisOptions(redisUrl);
-  const queue = createRunQueue(redisOptions);
-  const schedules: ScheduleProducer = createScheduleProducer(redisOptions);
+  // Producer-only connection tuning. `parseRedisUrl` is shared with the worker,
+  // whose BullMQ blocking commands (BRPOPLPUSH) must NEVER carry a
+  // commandTimeout — so we layer it here, on the producer connection only. A
+  // dead socket then rejects a command quickly instead of hanging; the
+  // withTimeout wrapper is the outer backstop for the connect phase too.
+  const producerOptions = {
+    ...parseRedisUrl(redisUrl),
+    commandTimeout: Number(process.env.NCB_REDIS_COMMAND_TIMEOUT_MS ?? 8_000),
+  };
+  const queue = createRunQueue(producerOptions);
+  const schedules: ScheduleProducer = createScheduleProducer(producerOptions);
   const real: EngineProducer = {
     enabled: true,
     async enqueueRun(input) {
@@ -118,12 +136,17 @@ const enginePluginImpl: FastifyPluginAsync = (app: FastifyInstance) => {
       };
       // BullMQ uses jobId for dedupe — repeated enqueues with the same id are no-ops.
       const jobId = input.idempotencyKey ?? runId;
-      await queue.add('run.execute', data, { jobId });
+      await withTimeout(queue.add(RUN_JOB_NAME, data, { jobId }), ENQUEUE_TIMEOUT_MS, 'enqueueRun');
       return { runId, jobId, enqueued: true };
     },
     upsertSchedule: (triggerId, cronExpression, timezone) =>
-      schedules.upsertCron(triggerId, cronExpression, timezone),
-    removeSchedule: (triggerId) => schedules.removeSchedule(triggerId),
+      withTimeout(
+        schedules.upsertCron(triggerId, cronExpression, timezone),
+        ENQUEUE_TIMEOUT_MS,
+        'upsertSchedule',
+      ),
+    removeSchedule: (triggerId) =>
+      withTimeout(schedules.removeSchedule(triggerId), ENQUEUE_TIMEOUT_MS, 'removeSchedule'),
     close: async () => {
       await queue.close();
       await schedules.close();

@@ -23,3 +23,17 @@ export function parseWorkerRole(raw: string | undefined): WorkerRole {
     `Unknown NCB_WORKER_ROLE "${String(raw)}" (expected runs|triggers|poller|refresher|all)`,
   );
 }
+
+/**
+ * Roles backed by a BullMQ `Worker` (`runs`, `triggers`, `poller`, and `all`)
+ * hold a ref'd Redis socket that keeps the Node event loop alive. The
+ * `refresher` role mounts only the refresher + reaper cron timers, both of
+ * which are `unref()`'d so they don't block a clean shutdown — which means a
+ * `refresher`-only process has nothing keeping the loop alive and would exit
+ * the moment its first sweep settles, silently stopping proactive OAuth token
+ * refresh. Such roles need an explicit ref'd keep-alive heartbeat from the
+ * entrypoint.
+ */
+export function roleNeedsKeepAlive(role: WorkerRole): boolean {
+  return role === 'refresher';
+}

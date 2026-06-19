@@ -14,6 +14,50 @@ import type { UnitResolver } from './executor.js';
 import type { FlowGraph } from './graph.js';
 
 export const RUN_QUEUE_NAME = 'ncb.runs';
+/**
+ * Job name for run-execute jobs. The run worker consumes by queue name and is
+ * name-agnostic, but every producer (API, scheduler, poller) MUST use this
+ * single constant so future name-based routing/metrics can't silently miss
+ * jobs whose producer drifted to a different literal.
+ */
+export const RUN_JOB_NAME = 'run.execute';
+
+/**
+ * Shape of a parsed Redis connection — a subset of ioredis/BullMQ
+ * `ConnectionOptions` that we build by hand from a URL string.
+ */
+export interface RedisConnection {
+  host: string;
+  port: number;
+  password: string | undefined;
+  username: string | undefined;
+  db: number;
+  maxRetriesPerRequest: null;
+  /** Set (to `{}`) for `rediss://` URLs so ioredis/BullMQ connect over TLS (Upstash requires it). */
+  tls?: Record<string, never>;
+}
+
+/**
+ * Parse a Redis URL into an ioredis/BullMQ connection-options object.
+ *
+ * BullMQ's `ConnectionOptions` doesn't accept a URL string, so we hand-parse.
+ * `rediss://` enables TLS: ioredis turns TLS on whenever `tls` is present, and
+ * an empty object uses the hostname for SNI — which is what Upstash needs.
+ *
+ * This is the single source of truth shared by the API producer and the worker.
+ */
+export function parseRedisUrl(redisUrl: string): RedisConnection {
+  const url = new URL(redisUrl);
+  return {
+    host: url.hostname,
+    port: url.port ? Number(url.port) : 6379,
+    password: url.password || undefined,
+    username: url.username || undefined,
+    db: url.pathname && url.pathname !== '/' ? Number(url.pathname.slice(1)) : 0,
+    maxRetriesPerRequest: null,
+    ...(url.protocol === 'rediss:' ? { tls: {} } : {}),
+  };
+}
 
 /**
  * Default job options for the run queue. These are the durability guarantees:
@@ -44,6 +88,25 @@ export const TRIGGER_JOB_OPTIONS: JobsOptions = {
   removeOnComplete: { age: 3_600, count: 1_000 },
   removeOnFail: { age: 24 * 3_600 },
 };
+
+/**
+ * Shared worker (consumer) options for the fan-out workers (trigger + poll).
+ *
+ * BullMQ's default `lockDuration` is 30s. The poll worker performs a
+ * connection decrypt + `trigger.poll()` HTTP call (whose own fetch timeout is
+ * 30s) + a per-item DB loop, so the default lock can lapse mid-poll: BullMQ
+ * then declares the job "stalled" and a second replica reclaims and re-runs it
+ * concurrently (duplicate poll, racing cursor writes). Give the lock generous
+ * headroom over the fetch timeout. The lock auto-renews every `lockDuration/2`
+ * while the event loop is responsive, so this only delays reclaim of a worker
+ * that genuinely died — acceptable on these low-volume queues. Single-sourced
+ * so the trigger and poll workers can't drift apart.
+ */
+export const FANOUT_WORKER_OPTS = {
+  lockDuration: 90_000,
+  stalledInterval: 30_000,
+  maxStalledCount: 2,
+} as const;
 
 /**
  * Time-based triggers (`schedule`, `polling`) live on their own queue. BullMQ's
@@ -141,6 +204,25 @@ export interface MountRunWorkerOpts {
   createKv?: (scope: KvScope) => KvStore;
   /** BullMQ concurrency per worker process. */
   concurrency?: number;
+  /**
+   * Loads outputs of steps that already completed in a prior attempt of this
+   * run (keyed by nodeId), so the walker resumes instead of re-executing
+   * already-succeeded side-effecting steps on a retry. Absent → no resume.
+   */
+  loadPriorOutputs?: (runId: string) => Promise<Record<string, unknown>>;
+  /**
+   * Aborted when the worker is shutting down. Threaded into every run so an
+   * in-flight step is cancelled promptly on deploy/scale-in; the run returns
+   * `aborted` and the job is re-queued to resume on another replica.
+   */
+  abortSignal?: AbortSignal;
+  /**
+   * Hard wall-clock ceiling for a single run. On breach the run ends in a
+   * terminal `failed` (engine.run_deadline_exceeded) — recorded, NOT thrown, so
+   * BullMQ does not retry a run that already blew its budget. Bounds the worker
+   * slot so no run can pin it indefinitely. Absent → no deadline.
+   */
+  runDeadlineMs?: number;
   /** Test seam. */
   buildArgs?: (data: RunJobData) => Partial<RunFlowArgs>;
 }
@@ -163,19 +245,36 @@ export function mountRunWorker(opts: MountRunWorkerOpts): Worker<RunJobData> {
       flowId: job.data.flowId,
       runId: job.data.runId,
     });
+    // Resume: load any steps that already succeeded in a prior attempt. A job is
+    // only retried after a crash/stall/abort, so this is empty on the first run.
+    const priorOutputs = opts.loadPriorOutputs
+      ? await opts.loadPriorOutputs(job.data.runId)
+      : undefined;
     const result = await runFlow({
       runId: job.data.runId,
       orgId: job.data.orgId,
       graph: job.data.graph,
       triggerInput: job.data.triggerInput,
-      mode: job.data.mode ?? 'live',
+      // `mode` drives execution; `env` is the DB-facing twin. Producers set both
+      // in sync, but fall back to `env` so a producer that sets only `env` can't
+      // silently run a 'test' job in 'live' mode (or vice versa).
+      mode: job.data.mode ?? job.data.env ?? 'live',
       resolver: opts.resolver,
       connectionLoader: opts.connectionLoader,
       kv,
+      priorOutputs,
+      abortSignal: opts.abortSignal,
+      runDeadlineMs: opts.runDeadlineMs,
       ...extra,
       // `events` is applied last so a test seam can never swap out the durable store.
       events,
     });
+    // Aborted (worker draining): NOT a terminal outcome. Throw so BullMQ
+    // re-queues the job; on the next attempt the resume path skips the steps
+    // that already completed. (No run.failed was recorded for an abort.)
+    if (result.status === 'aborted') {
+      throw new Error(`run ${job.data.runId} aborted for shutdown — will resume on retry`);
+    }
     // A recorded terminal result (`failed`/`filtered`) is a *business* outcome
     // the engine already persisted as a `run.failed`/`run.filtered` event — that
     // event store, not the BullMQ job state, is the source of truth for run

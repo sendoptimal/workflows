@@ -10,7 +10,12 @@ model Run {
   flowVersionId  String    @db.Uuid
   triggerId      String?   @db.Uuid
   env            String // 'test' | 'live'
-  status         String    @default("queued") // 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'waiting' | 'filtered'
+  // Folded from run_events by @ncb/engine (fold.ts `RunStatus`). Values
+  // actually written today: 'queued' (initial) | 'running' | 'succeeded' |
+  // 'failed' | 'filtered'. ('cancelled'/'waiting' are reserved for the
+  // not-yet-wired suspend/resume + cancel paths — see RunWait — and are never
+  // emitted by the current engine.)
+  status         String    @default("queued") // 'queued' | 'running' | 'succeeded' | 'failed' | 'filtered'
   startedAt      DateTime?
   finishedAt     DateTime?
   durationMs     Int?
@@ -40,7 +45,11 @@ model RunStep {
   packVersion  String
   unitKey      String
   unitVersion  Int
-  status       String // 'pending' | 'running' | 'succeeded' | 'failed' | 'skipped' | 'waiting'
+  // Folded from run_events by @ncb/engine (fold.ts `StepStatus`). Values
+  // written today: 'pending' | 'running' | 'succeeded' | 'failed'.
+  // ('skipped'/'waiting' are reserved for the not-yet-wired suspend/resume and
+  // branch-skip paths.)
+  status       String // 'pending' | 'running' | 'succeeded' | 'failed'
   attempt      Int       @default(1)
   startedAt    DateTime?
   finishedAt   DateTime?

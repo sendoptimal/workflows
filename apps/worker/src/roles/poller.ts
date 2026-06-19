@@ -12,7 +12,7 @@
  */
 import { Worker, type Processor } from 'bullmq';
 import { getPrismaClient } from '@ncb/db';
-import { createRunQueue } from '@ncb/engine/bullmq';
+import { createRunQueue, FANOUT_WORKER_OPTS } from '@ncb/engine/bullmq';
 import type { Worker as BullWorker } from 'bullmq';
 import { bootRegistry } from '../registry/index.js';
 import { createConnectionLoader, type ConnectionLoaderConfig } from '../lib/connection-loader.js';
@@ -122,7 +122,7 @@ export async function startPollerRole(opts: StartPollerRoleOptions): Promise<Pol
   const worker = new Worker<PollJobData>(POLL_QUEUE_NAME, processor, {
     connection: opts.connection,
     concurrency: opts.concurrency ?? 2,
-    maxStalledCount: 2,
+    ...FANOUT_WORKER_OPTS,
   });
 
   worker.on('failed', (job, err) => {
@@ -132,14 +132,17 @@ export async function startPollerRole(opts: StartPollerRoleOptions): Promise<Pol
     log(`[worker:poller] worker error: ${String(err)}`);
   });
 
-  worker.on('closing', () => {
-    void runQueue.close();
-  });
-
   log(`[worker:poller] poller worker mounted on queue "${POLL_QUEUE_NAME}"`);
 
   return {
     worker,
-    close: () => worker.close(),
+    close: async () => {
+      // Drain in-flight polls first, THEN close the producer queue's ioredis
+      // connection. Doing the queue close in a fire-and-forget `closing`
+      // listener raced process.exit() and could yank the connection out from
+      // under an in-flight `runQueue.add(...)`.
+      await worker.close();
+      await runQueue.close();
+    },
   };
 }

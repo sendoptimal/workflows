@@ -17,14 +17,19 @@ export interface RedisKvHandle {
 }
 
 export function createRedisKv(connection: RedisConnection): RedisKvHandle {
+  // Spread the whole parsed connection so TLS flows through: an Upstash
+  // `rediss://` URL yields `tls: {}`, and dropping it here would make the KV
+  // client attempt a plaintext connection that Upstash rejects.
   const redis = new Redis({
-    host: connection.host,
-    port: connection.port,
-    password: connection.password,
-    username: connection.username,
-    db: connection.db,
-    maxRetriesPerRequest: connection.maxRetriesPerRequest,
+    ...connection,
     lazyConnect: true,
+  });
+
+  // An ioredis client with no 'error' listener throws on connection errors,
+  // which surfaces as an uncaughtException and would crash the whole worker.
+  // ioredis reconnects on its own; log and let it recover.
+  redis.on('error', (err) => {
+    console.error('[worker:kv] redis client error', err);
   });
 
   const createKv = (scope: KvScope): KvStore => {

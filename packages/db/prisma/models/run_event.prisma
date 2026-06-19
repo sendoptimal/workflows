@@ -7,7 +7,10 @@ model RunEvent {
   runId     String   @db.Uuid
   nodeId    String?
   attempt   Int?
-  type      String // 'run.started' | 'step.started' | 'step.completed' | 'step.failed' | 'step.retried' | 'step.waited' | 'step.resumed' | 'run.completed' | 'run.failed' | 'run.cancelled'
+  // Mirrors `RUN_EVENT_TYPES` in @ncb/engine (events.ts) — the authoritative
+  // producer. Keep in sync: the column is an unconstrained String, so this
+  // comment is the only contract.
+  type      String // 'run.started' | 'step.started' | 'step.completed' | 'step.failed' | 'step.retried' | 'run.completed' | 'run.failed' | 'run.filtered'
   payload   Json     @default("{}")
   createdAt DateTime @default(now())
 

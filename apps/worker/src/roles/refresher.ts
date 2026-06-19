@@ -18,7 +18,8 @@
  */
 import { getPrismaClient, withTenantTx, enterTenant } from '@ncb/db';
 import { staticKekProvider, loadKekFromEnv, decryptJson, encryptJson } from '@ncb/crypto';
-import { refreshOAuth2Token } from '../lib/token-refresh.js';
+import { refreshOAuth2Token, OAuth2RefreshError } from '../lib/token-refresh.js';
+import { acquireRefreshLease, releaseRefreshLease } from '../lib/refresh-lease.js';
 import type { UnitRegistry } from '../registry/registry.js';
 
 /** Refresh tokens expiring within this window. */
@@ -90,6 +91,10 @@ export function startRefresherRole(opts: StartRefresherRoleOptions): Promise<Ref
   }
 
   let running = true;
+  // The currently-executing sweep, so close() can await it instead of letting
+  // process.exit() kill a token-rotation write mid-flight (a rotated refresh
+  // token would be lost while the old one was already consumed at the provider).
+  let inFlight: Promise<void> = Promise.resolve();
 
   async function runOnce(): Promise<void> {
     const db = getPrismaClient();
@@ -116,6 +121,8 @@ export function startRefresherRole(opts: StartRefresherRoleOptions): Promise<Ref
     let expired = 0;
 
     for (const row of rows) {
+      // Stop promptly on shutdown rather than rotating the whole backlog.
+      if (!running) break;
       try {
         const payload = decryptJson<DecryptedCredential>(row.credential, kek);
 
@@ -135,25 +142,58 @@ export function startRefresherRole(opts: StartRefresherRoleOptions): Promise<Ref
         const refreshToken = typeof payload.refreshToken === 'string' ? payload.refreshToken : null;
         if (!refreshToken) continue; // can't refresh without a refresh token
 
+        // Single-flight with the on-demand loader (and other refresher replicas)
+        // so the same rotating refresh token isn't POSTed twice.
+        const lease = await acquireRefreshLease(row.id);
+        if (lease === 'held-by-other') {
+          log(`[worker:refresher] connection ${row.id} already being refreshed — skipping`);
+          continue;
+        }
+        // When we hold the lease, re-read so we POST the CURRENT refresh token (a
+        // concurrent loader may have rotated it) and skip if it's already fresh.
+        let currentRefreshToken = refreshToken;
+        let currentRawExpiry = rawExpiry;
+        if (lease === 'acquired') {
+          try {
+            const reread = await db.connection.findUnique({
+              where: { id: row.id },
+              select: { credential: true },
+            });
+            const fresh = reread ? decryptJson<DecryptedCredential>(reread.credential, kek) : null;
+            if (fresh?.kind === 'oauth2') {
+              const fExpiry = typeof fresh.expiresAt === 'number' ? fresh.expiresAt : null;
+              const fExpMs = fExpiry ? (fExpiry > 1e12 ? fExpiry : fExpiry * 1000) : null;
+              if (fExpMs !== null && fExpMs > cutoff.getTime()) {
+                await releaseRefreshLease(row.id); // already refreshed — nothing to do
+                continue;
+              }
+              if (typeof fresh.refreshToken === 'string') currentRefreshToken = fresh.refreshToken;
+              if (fExpiry) currentRawExpiry = fExpiry;
+            }
+          } catch {
+            // Re-read failed — proceed with the snapshot token (best-effort).
+          }
+        }
+
         try {
           const result = await refreshOAuth2Token({
             tokenUrl: providerConfig.tokenUrl,
             clientId: providerConfig.clientId,
             clientSecret: providerConfig.clientSecret,
-            refreshToken,
+            refreshToken: currentRefreshToken,
             tokenAuthMethod: providerConfig.tokenAuthMethod,
           });
 
           const newPayload = {
             ...payload,
             accessToken: result.accessToken,
-            refreshToken: result.refreshToken ?? refreshToken,
+            refreshToken: result.refreshToken ?? currentRefreshToken,
             // Always persist in seconds (normalize any legacy ms value).
             expiresAt: result.expiresIn
               ? Math.floor(Date.now() / 1000) + result.expiresIn
-              : rawExpiry && rawExpiry > 1e12
-                ? Math.floor(rawExpiry / 1000)
-                : rawExpiry,
+              : currentRawExpiry && currentRawExpiry > 1e12
+                ? Math.floor(currentRawExpiry / 1000)
+                : currentRawExpiry,
           };
 
           const blob = encryptJson(newPayload, kek);
@@ -171,7 +211,16 @@ export function startRefresherRole(opts: StartRefresherRoleOptions): Promise<Ref
           refreshed += 1;
           log(`[worker:refresher] refreshed connection ${row.id} (${row.packKey})`);
         } catch (refreshErr) {
-          // Refresh failed — mark expired so the user can see it in the UI
+          // Only expire on a permanently-dead grant. A transient 5xx/429/network
+          // error must NOT discard a still-valid refresh token — leave the
+          // connection active and let the next cron tick retry.
+          const permanent = refreshErr instanceof OAuth2RefreshError && refreshErr.permanent;
+          if (!permanent) {
+            log(
+              `[worker:refresher] connection ${row.id} transient refresh failure — keeping active: ${String(refreshErr)}`,
+            );
+            continue;
+          }
           enterTenant({ orgId: row.orgId, projectId: row.projectId });
           await withTenantTx(async (tx) => {
             await tx.connection.update({
@@ -181,8 +230,10 @@ export function startRefresherRole(opts: StartRefresherRoleOptions): Promise<Ref
           });
           expired += 1;
           log(
-            `[worker:refresher] connection ${row.id} refresh failed — marked expired: ${String(refreshErr)}`,
+            `[worker:refresher] connection ${row.id} refresh permanently failed — marked expired: ${String(refreshErr)}`,
           );
+        } finally {
+          if (lease === 'acquired') await releaseRefreshLease(row.id);
         }
       } catch (err) {
         log(`[worker:refresher] error processing connection ${row.id}: ${String(err)}`);
@@ -193,21 +244,23 @@ export function startRefresherRole(opts: StartRefresherRoleOptions): Promise<Ref
   }
 
   // Run immediately on boot, then on interval
-  void runOnce().catch((e: unknown) => log(`[worker:refresher] run error: ${String(e)}`));
+  inFlight = runOnce().catch((e: unknown) => log(`[worker:refresher] run error: ${String(e)}`));
 
   const timer = setInterval(() => {
     if (!running) return;
-    void runOnce().catch((e: unknown) => log(`[worker:refresher] run error: ${String(e)}`));
+    inFlight = runOnce().catch((e: unknown) => log(`[worker:refresher] run error: ${String(e)}`));
   }, intervalMs);
   timer.unref(); // don't keep process alive
 
   log(`[worker:refresher] started, interval=${String(intervalMs)}ms`);
 
   return Promise.resolve({
-    close: (): Promise<void> => {
+    close: async (): Promise<void> => {
       running = false;
       clearInterval(timer);
-      return Promise.resolve();
+      // Let the in-flight sweep observe `running === false` and stop at the next
+      // connection boundary; bounded by the worker's overall shutdown grace.
+      await inFlight;
     },
   });
 }

@@ -19,11 +19,8 @@
  */
 import { getPrismaClient, enterTenant, withTenantTx } from '@ncb/db';
 import { randomUUID } from 'node:crypto';
+import { DEFAULT_RUN_STUCK_MS, DEFAULT_REAPER_INTERVAL_MS } from '../lib/run-timing.js';
 
-/** Mark runs still 'running' after this as failed. Generous to avoid killing slow-but-live runs. */
-const DEFAULT_STUCK_MS = 30 * 60 * 1000; // 30 minutes
-/** How often to sweep. */
-const DEFAULT_INTERVAL_MS = 5 * 60 * 1000; // 5 minutes
 /** Cap rows touched per sweep so a backlog can't run an unbounded transaction. */
 const BATCH = 200;
 
@@ -44,11 +41,14 @@ export function startReaperRole(opts: StartReaperRoleOptions = {}): ReaperRoleHa
       console.warn(m);
     });
   const intervalMs =
-    opts.intervalMs ?? Number(process.env.NCB_REAPER_INTERVAL_MS ?? DEFAULT_INTERVAL_MS);
+    opts.intervalMs ?? Number(process.env.NCB_REAPER_INTERVAL_MS ?? DEFAULT_REAPER_INTERVAL_MS);
   const stuckAfterMs =
-    opts.stuckAfterMs ?? Number(process.env.NCB_RUN_STUCK_MS ?? DEFAULT_STUCK_MS);
+    opts.stuckAfterMs ?? Number(process.env.NCB_RUN_STUCK_MS ?? DEFAULT_RUN_STUCK_MS);
 
   let running = true;
+  // The currently-executing sweep, so close() can await it instead of letting
+  // process.exit() kill a tenant transaction mid-write.
+  let inFlight: Promise<void> = Promise.resolve();
 
   async function runOnce(): Promise<void> {
     const db = getPrismaClient();
@@ -65,6 +65,8 @@ export function startReaperRole(opts: StartReaperRoleOptions = {}): ReaperRoleHa
 
     let reaped = 0;
     for (const r of stuck) {
+      // Stop promptly on shutdown rather than grinding through the whole batch.
+      if (!running) break;
       try {
         enterTenant({ orgId: r.orgId });
         const now = new Date();
@@ -98,11 +100,11 @@ export function startReaperRole(opts: StartReaperRoleOptions = {}): ReaperRoleHa
   }
 
   // Run immediately on boot, then on interval.
-  void runOnce().catch((e: unknown) => log(`[worker:reaper] run error: ${String(e)}`));
+  inFlight = runOnce().catch((e: unknown) => log(`[worker:reaper] run error: ${String(e)}`));
 
   const timer = setInterval(() => {
     if (!running) return;
-    void runOnce().catch((e: unknown) => log(`[worker:reaper] run error: ${String(e)}`));
+    inFlight = runOnce().catch((e: unknown) => log(`[worker:reaper] run error: ${String(e)}`));
   }, intervalMs);
   timer.unref();
 
@@ -111,10 +113,12 @@ export function startReaperRole(opts: StartReaperRoleOptions = {}): ReaperRoleHa
   );
 
   return {
-    close: () => {
+    close: async () => {
       running = false;
       clearInterval(timer);
-      return Promise.resolve();
+      // Let the in-flight sweep observe `running === false` and stop at the next
+      // item boundary; bounded by the worker's overall shutdown grace timer.
+      await inFlight;
     },
   };
 }

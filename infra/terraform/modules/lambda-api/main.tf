@@ -6,6 +6,15 @@ terraform {
 
 locals {
   full_name = "${var.name_prefix}-${var.name}"
+
+  # Lambda reserves these — the runtime sets them and rejects any override. We
+  # strip them so callers can pass the same env map they give ECS tasks.
+  reserved_env = [
+    "AWS_REGION", "AWS_DEFAULT_REGION", "AWS_ACCESS_KEY_ID",
+    "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN", "AWS_LAMBDA_FUNCTION_NAME",
+    "AWS_LAMBDA_FUNCTION_VERSION", "AWS_LAMBDA_FUNCTION_MEMORY_SIZE",
+  ]
+  lambda_env = { for k, v in var.environment : k => v if !contains(local.reserved_env, k) }
 }
 
 # ---- Lambda execution role (logs only; runs outside any VPC) ----
@@ -41,7 +50,7 @@ resource "aws_lambda_function" "this" {
   timeout       = var.timeout
 
   environment {
-    variables = var.environment
+    variables = local.lambda_env
   }
 
   # CI pushes a new image to the same tag and calls update-function-code, so

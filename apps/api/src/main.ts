@@ -5,6 +5,7 @@
 // hooks (/hooks/:triggerId), surveys (public render + response submission).
 
 import Fastify from 'fastify';
+import { assertRequiredEnv, API_REQUIRED_ENV } from '@ncb/shared';
 import sensible from '@fastify/sensible';
 import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
@@ -19,6 +20,7 @@ import {
   type ZodTypeProvider,
 } from 'fastify-type-provider-zod';
 
+import { registerErrorHandler } from './lib/error-handler.js';
 import { authPlugin } from './plugins/auth.js';
 import { enginePlugin } from './plugins/engine.js';
 import { unitsPlugin } from './plugins/units.js';
@@ -52,6 +54,8 @@ async function build() {
 
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
+
+  registerErrorHandler(app);
 
   await app.register(sensible);
   await app.register(helmet, { contentSecurityPolicy: false });
@@ -109,6 +113,11 @@ async function build() {
 }
 
 async function main() {
+  // Fail loudly in production if critical config is missing (Redis/DB/KEK),
+  // instead of booting an API that silently drops every run or writes
+  // credentials under an ephemeral key. In dev these only warn.
+  const missing = assertRequiredEnv(API_REQUIRED_ENV, { service: 'api' });
+  for (const m of missing) console.warn(`[api] missing env: ${m}`);
   const app = await build();
   await app.listen({ port: PORT, host: HOST });
 }

@@ -47,6 +47,7 @@ export type ConnectionMinAggregateOutputType = {
   createdAt: Date | null;
   updatedAt: Date | null;
   createdBy: string | null;
+  refreshLeaseUntil: Date | null;
 };
 
 export type ConnectionMaxAggregateOutputType = {
@@ -63,6 +64,7 @@ export type ConnectionMaxAggregateOutputType = {
   createdAt: Date | null;
   updatedAt: Date | null;
   createdBy: string | null;
+  refreshLeaseUntil: Date | null;
 };
 
 export type ConnectionCountAggregateOutputType = {
@@ -80,6 +82,7 @@ export type ConnectionCountAggregateOutputType = {
   createdAt: number;
   updatedAt: number;
   createdBy: number;
+  refreshLeaseUntil: number;
   _all: number;
 };
 
@@ -105,6 +108,7 @@ export type ConnectionMinAggregateInputType = {
   createdAt?: true;
   updatedAt?: true;
   createdBy?: true;
+  refreshLeaseUntil?: true;
 };
 
 export type ConnectionMaxAggregateInputType = {
@@ -121,6 +125,7 @@ export type ConnectionMaxAggregateInputType = {
   createdAt?: true;
   updatedAt?: true;
   createdBy?: true;
+  refreshLeaseUntil?: true;
 };
 
 export type ConnectionCountAggregateInputType = {
@@ -138,6 +143,7 @@ export type ConnectionCountAggregateInputType = {
   createdAt?: true;
   updatedAt?: true;
   createdBy?: true;
+  refreshLeaseUntil?: true;
   _all?: true;
 };
 
@@ -245,6 +251,7 @@ export type ConnectionGroupByOutputType = {
   createdAt: Date;
   updatedAt: Date;
   createdBy: string | null;
+  refreshLeaseUntil: Date | null;
   _count: ConnectionCountAggregateOutputType | null;
   _avg: ConnectionAvgAggregateOutputType | null;
   _sum: ConnectionSumAggregateOutputType | null;
@@ -282,6 +289,7 @@ export type ConnectionWhereInput = {
   createdAt?: Prisma.DateTimeFilter<'Connection'> | Date | string;
   updatedAt?: Prisma.DateTimeFilter<'Connection'> | Date | string;
   createdBy?: Prisma.UuidNullableFilter<'Connection'> | string | null;
+  refreshLeaseUntil?: Prisma.DateTimeNullableFilter<'Connection'> | Date | string | null;
   versions?: Prisma.ConnectionVersionListRelationFilter;
 };
 
@@ -300,6 +308,7 @@ export type ConnectionOrderByWithRelationInput = {
   createdAt?: Prisma.SortOrder;
   updatedAt?: Prisma.SortOrder;
   createdBy?: Prisma.SortOrderInput | Prisma.SortOrder;
+  refreshLeaseUntil?: Prisma.SortOrderInput | Prisma.SortOrder;
   versions?: Prisma.ConnectionVersionOrderByRelationAggregateInput;
 };
 
@@ -322,6 +331,7 @@ export type ConnectionWhereUniqueInput = Prisma.AtLeast<
     createdAt?: Prisma.DateTimeFilter<'Connection'> | Date | string;
     updatedAt?: Prisma.DateTimeFilter<'Connection'> | Date | string;
     createdBy?: Prisma.UuidNullableFilter<'Connection'> | string | null;
+    refreshLeaseUntil?: Prisma.DateTimeNullableFilter<'Connection'> | Date | string | null;
     versions?: Prisma.ConnectionVersionListRelationFilter;
   },
   'id'
@@ -342,6 +352,7 @@ export type ConnectionOrderByWithAggregationInput = {
   createdAt?: Prisma.SortOrder;
   updatedAt?: Prisma.SortOrder;
   createdBy?: Prisma.SortOrderInput | Prisma.SortOrder;
+  refreshLeaseUntil?: Prisma.SortOrderInput | Prisma.SortOrder;
   _count?: Prisma.ConnectionCountOrderByAggregateInput;
   _avg?: Prisma.ConnectionAvgOrderByAggregateInput;
   _max?: Prisma.ConnectionMaxOrderByAggregateInput;
@@ -371,6 +382,11 @@ export type ConnectionScalarWhereWithAggregatesInput = {
   createdAt?: Prisma.DateTimeWithAggregatesFilter<'Connection'> | Date | string;
   updatedAt?: Prisma.DateTimeWithAggregatesFilter<'Connection'> | Date | string;
   createdBy?: Prisma.UuidNullableWithAggregatesFilter<'Connection'> | string | null;
+  refreshLeaseUntil?:
+    | Prisma.DateTimeNullableWithAggregatesFilter<'Connection'>
+    | Date
+    | string
+    | null;
 };
 
 export type ConnectionCreateInput = {
@@ -388,6 +404,7 @@ export type ConnectionCreateInput = {
   createdAt?: Date | string;
   updatedAt?: Date | string;
   createdBy?: string | null;
+  refreshLeaseUntil?: Date | string | null;
   versions?: Prisma.ConnectionVersionCreateNestedManyWithoutConnectionInput;
 };
 
@@ -406,6 +423,7 @@ export type ConnectionUncheckedCreateInput = {
   createdAt?: Date | string;
   updatedAt?: Date | string;
   createdBy?: string | null;
+  refreshLeaseUntil?: Date | string | null;
   versions?: Prisma.ConnectionVersionUncheckedCreateNestedManyWithoutConnectionInput;
 };
 
@@ -424,6 +442,7 @@ export type ConnectionUpdateInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string;
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string;
   createdBy?: Prisma.NullableStringFieldUpdateOperationsInput | string | null;
+  refreshLeaseUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null;
   versions?: Prisma.ConnectionVersionUpdateManyWithoutConnectionNestedInput;
 };
 
@@ -442,6 +461,7 @@ export type ConnectionUncheckedUpdateInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string;
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string;
   createdBy?: Prisma.NullableStringFieldUpdateOperationsInput | string | null;
+  refreshLeaseUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null;
   versions?: Prisma.ConnectionVersionUncheckedUpdateManyWithoutConnectionNestedInput;
 };
 
@@ -460,6 +480,7 @@ export type ConnectionCreateManyInput = {
   createdAt?: Date | string;
   updatedAt?: Date | string;
   createdBy?: string | null;
+  refreshLeaseUntil?: Date | string | null;
 };
 
 export type ConnectionUpdateManyMutationInput = {
@@ -477,6 +498,7 @@ export type ConnectionUpdateManyMutationInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string;
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string;
   createdBy?: Prisma.NullableStringFieldUpdateOperationsInput | string | null;
+  refreshLeaseUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null;
 };
 
 export type ConnectionUncheckedUpdateManyInput = {
@@ -494,6 +516,7 @@ export type ConnectionUncheckedUpdateManyInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string;
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string;
   createdBy?: Prisma.NullableStringFieldUpdateOperationsInput | string | null;
+  refreshLeaseUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null;
 };
 
 export type ConnectionCountOrderByAggregateInput = {
@@ -511,6 +534,7 @@ export type ConnectionCountOrderByAggregateInput = {
   createdAt?: Prisma.SortOrder;
   updatedAt?: Prisma.SortOrder;
   createdBy?: Prisma.SortOrder;
+  refreshLeaseUntil?: Prisma.SortOrder;
 };
 
 export type ConnectionAvgOrderByAggregateInput = {
@@ -531,6 +555,7 @@ export type ConnectionMaxOrderByAggregateInput = {
   createdAt?: Prisma.SortOrder;
   updatedAt?: Prisma.SortOrder;
   createdBy?: Prisma.SortOrder;
+  refreshLeaseUntil?: Prisma.SortOrder;
 };
 
 export type ConnectionMinOrderByAggregateInput = {
@@ -547,6 +572,7 @@ export type ConnectionMinOrderByAggregateInput = {
   createdAt?: Prisma.SortOrder;
   updatedAt?: Prisma.SortOrder;
   createdBy?: Prisma.SortOrder;
+  refreshLeaseUntil?: Prisma.SortOrder;
 };
 
 export type ConnectionSumOrderByAggregateInput = {
@@ -603,6 +629,7 @@ export type ConnectionCreateWithoutVersionsInput = {
   createdAt?: Date | string;
   updatedAt?: Date | string;
   createdBy?: string | null;
+  refreshLeaseUntil?: Date | string | null;
 };
 
 export type ConnectionUncheckedCreateWithoutVersionsInput = {
@@ -620,6 +647,7 @@ export type ConnectionUncheckedCreateWithoutVersionsInput = {
   createdAt?: Date | string;
   updatedAt?: Date | string;
   createdBy?: string | null;
+  refreshLeaseUntil?: Date | string | null;
 };
 
 export type ConnectionCreateOrConnectWithoutVersionsInput = {
@@ -665,6 +693,7 @@ export type ConnectionUpdateWithoutVersionsInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string;
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string;
   createdBy?: Prisma.NullableStringFieldUpdateOperationsInput | string | null;
+  refreshLeaseUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null;
 };
 
 export type ConnectionUncheckedUpdateWithoutVersionsInput = {
@@ -682,6 +711,7 @@ export type ConnectionUncheckedUpdateWithoutVersionsInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string;
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string;
   createdBy?: Prisma.NullableStringFieldUpdateOperationsInput | string | null;
+  refreshLeaseUntil?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null;
 };
 
 /**
@@ -737,6 +767,7 @@ export type ConnectionSelect<
     createdAt?: boolean;
     updatedAt?: boolean;
     createdBy?: boolean;
+    refreshLeaseUntil?: boolean;
     versions?: boolean | Prisma.Connection$versionsArgs<ExtArgs>;
     _count?: boolean | Prisma.ConnectionCountOutputTypeDefaultArgs<ExtArgs>;
   },
@@ -761,6 +792,7 @@ export type ConnectionSelectCreateManyAndReturn<
     createdAt?: boolean;
     updatedAt?: boolean;
     createdBy?: boolean;
+    refreshLeaseUntil?: boolean;
   },
   ExtArgs['result']['connection']
 >;
@@ -783,6 +815,7 @@ export type ConnectionSelectUpdateManyAndReturn<
     createdAt?: boolean;
     updatedAt?: boolean;
     createdBy?: boolean;
+    refreshLeaseUntil?: boolean;
   },
   ExtArgs['result']['connection']
 >;
@@ -802,6 +835,7 @@ export type ConnectionSelectScalar = {
   createdAt?: boolean;
   updatedAt?: boolean;
   createdBy?: boolean;
+  refreshLeaseUntil?: boolean;
 };
 
 export type ConnectionOmit<
@@ -820,7 +854,8 @@ export type ConnectionOmit<
   | 'metadata'
   | 'createdAt'
   | 'updatedAt'
-  | 'createdBy',
+  | 'createdBy'
+  | 'refreshLeaseUntil',
   ExtArgs['result']['connection']
 >;
 export type ConnectionInclude<
@@ -859,6 +894,7 @@ export type $ConnectionPayload<
       createdAt: Date;
       updatedAt: Date;
       createdBy: string | null;
+      refreshLeaseUntil: Date | null;
     },
     ExtArgs['result']['connection']
   >;
@@ -1453,6 +1489,7 @@ export interface ConnectionFieldRefs {
   readonly createdAt: Prisma.FieldRef<'Connection', 'DateTime'>;
   readonly updatedAt: Prisma.FieldRef<'Connection', 'DateTime'>;
   readonly createdBy: Prisma.FieldRef<'Connection', 'String'>;
+  readonly refreshLeaseUntil: Prisma.FieldRef<'Connection', 'DateTime'>;
 }
 
 // Custom InputTypes

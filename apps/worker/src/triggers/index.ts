@@ -16,14 +16,16 @@ import { Worker, type ConnectionOptions, type Processor } from 'bullmq';
 import {
   TRIGGER_QUEUE_NAME,
   TRIGGER_JOB_NAME,
+  RUN_JOB_NAME,
   triggerSchedulerId,
   createTriggerQueue,
   createRunQueue,
+  FANOUT_WORKER_OPTS,
   type RunJobData,
   type TriggerJobData,
 } from '@ncb/engine/bullmq';
 import { FlowGraphSchema, type FlowGraph } from '@ncb/engine';
-import { createPollQueue, type PollJobData } from './poll-processor.js';
+import { createPollQueue, POLL_JOB_NAME, type PollJobData } from './poll-processor.js';
 
 // Re-export the single-sourced trigger queue primitives so existing importers
 // (and tests) keep working after these moved to `@ncb/engine/bullmq`.
@@ -234,7 +236,19 @@ export type TriggerOutcome =
  */
 export async function processTriggerJob(
   data: TriggerJobData,
-  deps: { store: TriggerStore; runs: RunEnqueuer; polls: PollEnqueuer; runId?: () => string },
+  deps: {
+    store: TriggerStore;
+    runs: RunEnqueuer;
+    polls: PollEnqueuer;
+    runId?: () => string;
+    /**
+     * Stable key identifying THIS trigger-job firing — the BullMQ job id, which
+     * is preserved across a job's retries. Used to make the dispatched poll
+     * jobId idempotent so a retried/stalled trigger job no-ops instead of
+     * dispatching a second concurrent poll. Falls back to a fresh id (tests).
+     */
+    pollDispatchKey?: string;
+  },
 ): Promise<TriggerOutcome> {
   const t = await deps.store.loadTrigger(data.triggerId);
   if (!t) return { kind: 'missing' };
@@ -247,8 +261,11 @@ export async function processTriggerJob(
       packKey: t.packKey ?? '',
       triggerKey: t.unitKey ?? '',
     };
-    await deps.polls.add('poll.execute', pollData, {
-      jobId: `poll:${t.id}:${Date.now()}`,
+    // Idempotent jobId derived from the trigger-job firing: a retried or
+    // reclaimed trigger job re-derives the SAME poll jobId, which BullMQ treats
+    // as a no-op, instead of `Date.now()` minting a duplicate poll each retry.
+    await deps.polls.add(POLL_JOB_NAME, pollData, {
+      jobId: `poll:${t.id}:${deps.pollDispatchKey ?? randomUUID()}`,
     });
     return { kind: 'poll_dispatched', triggerId: t.id };
   }
@@ -264,15 +281,21 @@ export async function processTriggerJob(
     graph: parsed.data,
     triggerInput: null,
   });
-  await deps.runs.add('run.execute', payload, { jobId: runId });
+  await deps.runs.add(RUN_JOB_NAME, payload, { jobId: runId });
   return { kind: 'enqueued', runId };
+}
+
+/** Handle for a mounted trigger worker — `close()` drains then releases queues. */
+export interface TriggerWorkerHandle {
+  readonly worker: Worker<TriggerJobData>;
+  close(): Promise<void>;
 }
 
 /**
  * Drains `ncb.triggers`. For schedule triggers, enqueues a `RunJobData` onto
  * `ncb.runs`. For polling triggers, enqueues a `PollJobData` onto `ncb.polls`.
  */
-export function mountTriggerWorker(opts: MountTriggerWorkerOpts): Worker<TriggerJobData> {
+export function mountTriggerWorker(opts: MountTriggerWorkerOpts): TriggerWorkerHandle {
   const log = opts.log ?? ((msg, meta) => console.warn(`[trigger-worker] ${msg}`, meta ?? {}));
   // Use the shared factories so downstream run/poll jobs inherit retry +
   // bounded-retention defaults rather than the bare BullMQ behaviour.
@@ -284,6 +307,9 @@ export function mountTriggerWorker(opts: MountTriggerWorkerOpts): Worker<Trigger
       store: opts.store,
       runs: runQueue,
       polls: pollQueue,
+      // `job.id` is stable across this trigger job's retries, so a retried
+      // polling dispatch is idempotent (see processTriggerJob).
+      pollDispatchKey: job.id,
     });
     log(`outcome=${outcome.kind}`, { triggerId: job.data.triggerId });
   };
@@ -291,7 +317,7 @@ export function mountTriggerWorker(opts: MountTriggerWorkerOpts): Worker<Trigger
   const worker = new Worker<TriggerJobData>(TRIGGER_QUEUE_NAME, processor, {
     connection: opts.connection,
     concurrency: opts.concurrency ?? 4,
-    maxStalledCount: 2,
+    ...FANOUT_WORKER_OPTS,
   });
   worker.on('failed', (job, err) => {
     log(`job failed trigger=${job?.data.triggerId ?? '?'}: ${String(err)}`);
@@ -299,9 +325,14 @@ export function mountTriggerWorker(opts: MountTriggerWorkerOpts): Worker<Trigger
   worker.on('error', (err) => {
     log(`worker error: ${String(err)}`);
   });
-  worker.on('closing', () => {
-    void runQueue.close();
-    void pollQueue.close();
-  });
-  return worker;
+  return {
+    worker,
+    close: async () => {
+      // Drain in-flight trigger jobs first, then release the producer queues'
+      // ioredis connections. Previously these closed in a fire-and-forget
+      // `closing` listener that raced process.exit() on shutdown.
+      await worker.close();
+      await Promise.all([runQueue.close(), pollQueue.close()]);
+    },
+  };
 }

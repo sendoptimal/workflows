@@ -13,7 +13,7 @@
  * Raw Prisma access outside this module is forbidden (enforced by lint rule
  * + contract test).
  */
-export { getPrismaClient, type PrismaClient } from './client.js';
+export { getPrismaClient, disconnectPrisma, type PrismaClient } from './client.js';
 export {
   runWithTenant,
   enterTenant,

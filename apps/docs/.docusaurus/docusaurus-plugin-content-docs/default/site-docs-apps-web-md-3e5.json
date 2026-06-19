@@ -1,0 +1,27 @@
+{
+  "id": "apps/web",
+  "title": "apps/web",
+  "description": "The end-user surface. Sign in, design flows visually, test individual steps, deploy to test/live.",
+  "source": "@site/docs/apps/web.md",
+  "sourceDirName": "apps",
+  "slug": "/apps/web",
+  "permalink": "/apps/web",
+  "draft": false,
+  "unlisted": false,
+  "tags": [],
+  "version": "current",
+  "sidebarPosition": 1,
+  "frontMatter": {
+    "sidebar_position": 1,
+    "title": "apps/web"
+  },
+  "sidebar": "mainSidebar",
+  "previous": {
+    "title": "Security",
+    "permalink": "/architecture/security"
+  },
+  "next": {
+    "title": "apps/api",
+    "permalink": "/apps/api"
+  }
+}

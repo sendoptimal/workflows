@@ -21,11 +21,13 @@ import { Queue, type ConnectionOptions } from 'bullmq';
 import type { PrismaClient } from '@ncb/db';
 import type { ConnectionLoader } from '@ncb/engine';
 import type { PollingTriggerDefinition, SafeFetch } from '@ncb/sdk';
-import { TRIGGER_JOB_OPTIONS, type RunJobData } from '@ncb/engine/bullmq';
+import { TRIGGER_JOB_OPTIONS, RUN_JOB_NAME, type RunJobData } from '@ncb/engine/bullmq';
 import { FlowGraphSchema } from '@ncb/engine';
 import type { RunEnqueuer, TriggerStore } from './index.js';
 
 export const POLL_QUEUE_NAME = 'ncb.polls';
+/** Job name for poll-execute jobs. Single-sourced so producer/consumer agree. */
+export const POLL_JOB_NAME = 'poll.execute';
 
 /** Poll-dispatch queue with retry + bounded retention (shared fan-out opts). */
 export function createPollQueue(connection: ConnectionOptions): Queue<PollJobData> {
@@ -139,7 +141,11 @@ export async function processPollJob(data: PollJobData, deps: PollDeps): Promise
   }
 
   if (items.length === 0) {
-    if (nextCursor) {
+    // Persist on any non-null cursor. Per the PollResult contract, `null` means
+    // "leave unchanged" — an empty string is a VALID cursor value (e.g. the
+    // Postgres trigger's empty-table baseline sentinel). A truthiness check here
+    // silently dropped that baseline, so the first rows were never fired.
+    if (nextCursor !== null) {
       await deps.db.triggerCursor.upsert({
         where: { triggerId: data.triggerId },
         create: { triggerId: data.triggerId, cursor: nextCursor },
@@ -178,7 +184,7 @@ export async function processPollJob(data: PollJobData, deps: PollDeps): Promise
       triggerInput: item,
       mode: trigger.env === 'live' ? 'live' : 'test',
     };
-    await deps.runs.add('run.execute', payload, { jobId: `${data.triggerId}:${key}` });
+    await deps.runs.add(RUN_JOB_NAME, payload, { jobId: `${data.triggerId}:${key}` });
 
     // Mark the item seen. A concurrent poll for the same trigger may race us to
     // the same key; treat the unique-constraint violation as "already handled"
@@ -195,8 +201,9 @@ export async function processPollJob(data: PollJobData, deps: PollDeps): Promise
     log(`enqueued run ${runId} for trigger ${data.triggerId}`, { dedupeKey: key });
   }
 
-  // 8. Persist cursor and prune old dedupe rows
-  if (nextCursor) {
+  // 8. Persist cursor and prune old dedupe rows (see note above: null = unchanged,
+  // empty string = a real cursor value that must be persisted).
+  if (nextCursor !== null) {
     await deps.db.triggerCursor.upsert({
       where: { triggerId: data.triggerId },
       create: { triggerId: data.triggerId, cursor: nextCursor },

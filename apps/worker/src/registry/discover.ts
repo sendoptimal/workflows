@@ -66,15 +66,25 @@ export class WorkspaceDiscoverer implements Discoverer {
         if (!manifest.name || !manifest.version) continue;
         const importTarget = resolveImportTarget(pkgDir, manifest);
         if (!importTarget) continue;
-        const mod: unknown = await import(pathToFileURL(importTarget).href);
-        const pack = extractPack(mod);
-        if (!pack) continue;
-        found.push({
-          packageJsonPath: pkgJsonPath,
-          packageName: manifest.name,
-          packageVersion: manifest.version,
-          pack,
-        });
+        // Isolate each pack's import: a single pack that throws at module-eval
+        // time (bad top-level code, missing native dep) must NOT abort discovery
+        // and crash-loop the whole worker — skip it loudly and keep the rest.
+        try {
+          const mod: unknown = await import(pathToFileURL(importTarget).href);
+          const pack = extractPack(mod);
+          if (!pack) continue;
+          found.push({
+            packageJsonPath: pkgJsonPath,
+            packageName: manifest.name,
+            packageVersion: manifest.version,
+            pack,
+          });
+        } catch (err) {
+          console.error(
+            `[worker:registry] failed to load pack "${manifest.name}" from ${importTarget} — skipping`,
+            err,
+          );
+        }
       }
     }
     return found;

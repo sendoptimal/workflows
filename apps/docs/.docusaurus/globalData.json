@@ -1,0 +1,157 @@
+{
+  "docusaurus-plugin-content-docs": {
+    "default": {
+      "path": "/",
+      "versions": [
+        {
+          "name": "current",
+          "label": "Next",
+          "isLast": true,
+          "path": "/",
+          "mainDocId": "intro",
+          "docs": [
+            {
+              "id": "apps/api",
+              "path": "/apps/api",
+              "sidebar": "mainSidebar"
+            },
+            {
+              "id": "apps/web",
+              "path": "/apps/web",
+              "sidebar": "mainSidebar"
+            },
+            {
+              "id": "apps/worker",
+              "path": "/apps/worker",
+              "sidebar": "mainSidebar"
+            },
+            {
+              "id": "architecture/event-sourcing",
+              "path": "/architecture/event-sourcing",
+              "sidebar": "mainSidebar"
+            },
+            {
+              "id": "architecture/monorepo-layout",
+              "path": "/architecture/monorepo-layout",
+              "sidebar": "mainSidebar"
+            },
+            {
+              "id": "architecture/multi-tenancy",
+              "path": "/architecture/multi-tenancy",
+              "sidebar": "mainSidebar"
+            },
+            {
+              "id": "architecture/overview",
+              "path": "/architecture/overview",
+              "sidebar": "mainSidebar"
+            },
+            {
+              "id": "architecture/security",
+              "path": "/architecture/security",
+              "sidebar": "mainSidebar"
+            },
+            {
+              "id": "architecture/versioning",
+              "path": "/architecture/versioning",
+              "sidebar": "mainSidebar"
+            },
+            {
+              "id": "contracts/overview",
+              "path": "/contracts/overview",
+              "sidebar": "mainSidebar"
+            },
+            {
+              "id": "development/conventions",
+              "path": "/development/conventions",
+              "sidebar": "mainSidebar"
+            },
+            {
+              "id": "development/setup",
+              "path": "/development/setup",
+              "sidebar": "mainSidebar"
+            },
+            {
+              "id": "development/workflows",
+              "path": "/development/workflows",
+              "sidebar": "mainSidebar"
+            },
+            {
+              "id": "intro",
+              "path": "/",
+              "sidebar": "mainSidebar"
+            },
+            {
+              "id": "packages/auth",
+              "path": "/packages/auth",
+              "sidebar": "mainSidebar"
+            },
+            {
+              "id": "packages/config",
+              "path": "/packages/config",
+              "sidebar": "mainSidebar"
+            },
+            {
+              "id": "packages/db",
+              "path": "/packages/db",
+              "sidebar": "mainSidebar"
+            },
+            {
+              "id": "packages/engine",
+              "path": "/packages/engine",
+              "sidebar": "mainSidebar"
+            },
+            {
+              "id": "packages/sdk",
+              "path": "/packages/sdk",
+              "sidebar": "mainSidebar"
+            },
+            {
+              "id": "packages/shared",
+              "path": "/packages/shared",
+              "sidebar": "mainSidebar"
+            },
+            {
+              "id": "packages/ui",
+              "path": "/packages/ui",
+              "sidebar": "mainSidebar"
+            },
+            {
+              "id": "packages/unit-packs",
+              "path": "/packages/unit-packs"
+            },
+            {
+              "id": "packages/units-cli",
+              "path": "/packages/units-cli",
+              "sidebar": "mainSidebar"
+            },
+            {
+              "id": "packages/units-utils",
+              "path": "/packages/units-utils",
+              "sidebar": "mainSidebar"
+            },
+            {
+              "id": "reference/glossary",
+              "path": "/reference/glossary",
+              "sidebar": "mainSidebar"
+            },
+            {
+              "id": "testing",
+              "path": "/testing",
+              "sidebar": "mainSidebar"
+            }
+          ],
+          "draftIds": [],
+          "sidebars": {
+            "mainSidebar": {
+              "link": {
+                "path": "/",
+                "label": "intro"
+              }
+            }
+          }
+        }
+      ],
+      "breadcrumbs": true
+    }
+  }
+}

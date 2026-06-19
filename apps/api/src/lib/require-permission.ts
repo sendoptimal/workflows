@@ -15,14 +15,34 @@ export interface RequirePermissionInput {
   userId: string;
   projectId: string;
   minRole: ProjectRole;
+  /**
+   * When provided, asserts the project belongs to this org. This is the
+   * defense-in-depth org check that Postgres RLS would otherwise enforce at the
+   * row level: without it, isolation rests solely on the project-membership
+   * invariant, and a single missed `orgId` filter on a by-id lookup becomes a
+   * cross-tenant leak. Callers that have the session's active org SHOULD pass
+   * it. A project in a different org is reported as "not a member" so the check
+   * never reveals that the project exists elsewhere.
+   */
+  orgId?: string;
 }
 
 export async function requirePermission({
   userId,
   projectId,
   minRole,
+  orgId,
 }: RequirePermissionInput): Promise<ProjectRole> {
   const prisma = getPrismaClient();
+  if (orgId !== undefined) {
+    const project = await prisma.project.findUnique({
+      where: { id: projectId },
+      select: { orgId: true },
+    });
+    if (project?.orgId !== orgId) {
+      throw new ForbiddenError('Not a member of this project');
+    }
+  }
   const member = await prisma.projectMember.findUnique({
     where: { projectId_userId: { projectId, userId } },
     select: { role: true },

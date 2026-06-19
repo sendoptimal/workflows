@@ -97,8 +97,10 @@ export const connectionsRoutes: FastifyPluginAsync = (app) => {
     if (!activeOrgId) return reply.notFound('Connection not found');
     enterTenant({ orgId: activeOrgId, userId: session.user.id });
     const prisma = getPrismaClient();
-    const row = await prisma.connection.findUnique({
-      where: { id },
+    // Scope by org so a connection id belonging to another tenant is simply
+    // not found — defense-in-depth for the absent RLS layer.
+    const row = await prisma.connection.findFirst({
+      where: { id, orgId: activeOrgId },
       select: {
         id: true,
         projectId: true,
@@ -117,6 +119,7 @@ export const connectionsRoutes: FastifyPluginAsync = (app) => {
       userId: session.user.id,
       projectId: row.projectId,
       minRole: 'viewer',
+      orgId: activeOrgId,
     });
     return row;
   });
@@ -174,8 +177,8 @@ export const connectionsRoutes: FastifyPluginAsync = (app) => {
     if (!activeOrgId) return reply.notFound('Connection not found');
     enterTenant({ orgId: activeOrgId, userId: session.user.id });
     const prisma = getPrismaClient();
-    const row = await prisma.connection.findUnique({
-      where: { id },
+    const row = await prisma.connection.findFirst({
+      where: { id, orgId: activeOrgId },
       select: { id: true, projectId: true },
     });
     if (!row) return reply.notFound('Connection not found');
@@ -183,6 +186,7 @@ export const connectionsRoutes: FastifyPluginAsync = (app) => {
       userId: session.user.id,
       projectId: row.projectId,
       minRole: 'editor',
+      orgId: activeOrgId,
     });
     await withTenantTx((tx) => tx.connection.delete({ where: { id } }));
     return reply.code(204).send();
@@ -207,8 +211,8 @@ export const connectionsRoutes: FastifyPluginAsync = (app) => {
     if (!activeOrgId) return reply.notFound('Connection not found');
     enterTenant({ orgId: activeOrgId, userId: session.user.id });
     const prisma = getPrismaClient();
-    const row = await prisma.connection.findUnique({
-      where: { id },
+    const row = await prisma.connection.findFirst({
+      where: { id, orgId: activeOrgId },
       select: { id: true, projectId: true },
     });
     if (!row) return reply.notFound('Connection not found');
@@ -216,6 +220,7 @@ export const connectionsRoutes: FastifyPluginAsync = (app) => {
       userId: session.user.id,
       projectId: row.projectId,
       minRole: 'editor',
+      orgId: activeOrgId,
     });
     const data: Record<string, unknown> = {};
     if (body.name) data.name = body.name;

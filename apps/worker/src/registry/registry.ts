@@ -31,6 +31,8 @@ export interface ResolvedUnit {
   run: (ctx: unknown) => Promise<unknown>;
   /** Unit-declared default retry policy for its step (flow author can override). */
   retry?: { maxAttempts: number; backoffMs?: number };
+  /** Unit-declared replay policy: 'reuse' (default) or 're-execute' on resume. */
+  replayMode?: 'reuse' | 're-execute';
   source: AnyUnitDefinition;
 }
 
@@ -211,6 +213,7 @@ function resolveSingle(
     outputs: def.outputs,
     run: def.run as (ctx: unknown) => Promise<unknown>,
     ...(def.retry ? { retry: def.retry } : {}),
+    ...(def.replayMode ? { replayMode: def.replayMode } : {}),
     source: def,
   };
 }
@@ -236,6 +239,7 @@ function resolveVersioned(
     outputs: impl.outputs,
     run: impl.run as (ctx: unknown) => Promise<unknown>,
     ...(impl.retry ? { retry: impl.retry } : {}),
+    ...(impl.replayMode ? { replayMode: impl.replayMode } : {}),
     source: def,
   };
 }

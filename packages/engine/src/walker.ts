@@ -29,10 +29,28 @@ export interface RunFlowArgs {
   sleepFn?: (ms: number) => Promise<void>;
   /** Hard per-step backstop forwarded to executeStep. Default applied there. */
   stepTimeoutMs?: number;
+  /**
+   * Hard wall-clock ceiling for the WHOLE run. When exceeded the in-flight step
+   * is cancelled and the run ends in a TERMINAL `failed` (engine.run_deadline_exceeded)
+   * — distinct from a shutdown abort, which re-queues to resume. This bounds the
+   * worker slot so no single run (deep graph, large/nested loop, a unit that
+   * ignores the step timeout) can pin a worker indefinitely. Absent → no deadline.
+   */
+  runDeadlineMs?: number;
+  /**
+   * Outputs of steps that already completed successfully in a PRIOR attempt of
+   * this run (keyed by nodeId), loaded from durable storage by the host. On a
+   * job retry (crash / stall reclaim / shutdown abort) the walker reuses these
+   * instead of re-executing the node — so a non-idempotent side effect (send
+   * email, create charge) that already succeeded is not repeated. Nodes inside
+   * a loop body are deliberately ignored here (their output is overwritten per
+   * iteration and can't be safely replayed) — see {@link collectLoopInteriorIds}.
+   */
+  priorOutputs?: Record<string, unknown>;
 }
 
 export interface RunFlowResult {
-  status: 'succeeded' | 'failed' | 'filtered';
+  status: 'succeeded' | 'failed' | 'filtered' | 'aborted';
   failedNodeId: string | null;
   errorCode: string | null;
   errorMessage: string | null;
@@ -42,6 +60,61 @@ export interface RunFlowResult {
 
 const defaultSleep = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Sleep for a retry backoff, but resolve immediately if the worker is shutting
+ * down (abort). Without this a step sitting in backoff blocks the drain for the
+ * full delay — risking the shutdown grace timer force-killing the process
+ * mid-write. On abort the loop re-checks and the next executeStep observes the
+ * aborted signal, so the run returns `aborted` to be resumed elsewhere.
+ */
+async function sleepUnlessAborted(
+  ms: number,
+  signal: AbortSignal,
+  sleep: (ms: number) => Promise<void>,
+): Promise<void> {
+  if (ms <= 0 || signal.aborted) return;
+  let onAbort!: () => void;
+  const aborted = new Promise<void>((resolve) => {
+    onAbort = (): void => {
+      resolve();
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+  try {
+    await Promise.race([sleep(ms), aborted]);
+  } finally {
+    signal.removeEventListener('abort', onAbort);
+  }
+}
+
+/**
+ * Collect the ids of every node that lives INSIDE a loop body (recursively,
+ * including nested loops/branches within that body). These nodes execute once
+ * per iteration with their output overwritten each time, so a persisted output
+ * is only ever the last iteration's — it must NOT be replayed on resume. The
+ * loop node ITSELF is not interior: its summary output (`{ completed: true }`)
+ * is only persisted after the whole loop finishes, so replaying it (and thereby
+ * skipping the body) is correct.
+ */
+function collectLoopInteriorIds(graph: FlowGraph): Set<string> {
+  const interior = new Set<string>();
+  const markAll = (nodes: readonly FlowNode[]): void => {
+    for (const n of nodes) {
+      interior.add(n.id);
+      if (n.branches) for (const p of n.branches.paths) markAll(p.nodes);
+      if (n.loop) markAll(n.loop.nodes);
+    }
+  };
+  const scan = (nodes: readonly FlowNode[]): void => {
+    for (const n of nodes) {
+      if (n.loop) markAll(n.loop.nodes);
+      if (n.branches) for (const p of n.branches.paths) scan(p.nodes);
+    }
+  };
+  scan(graph.nodes);
+  return interior;
+}
 
 /**
  * Walks the flow graph from `startNodeId`. Per node:
@@ -54,9 +127,24 @@ const defaultSleep = (ms: number): Promise<void> =>
  */
 export async function runFlow(args: RunFlowArgs): Promise<RunFlowResult> {
   const sleep = args.sleepFn ?? defaultSleep;
-  const abortSignal = args.abortSignal ?? new AbortController().signal;
+  const shutdownSignal = args.abortSignal ?? new AbortController().signal;
   const mode = args.mode ?? 'live';
   const nodes = indexNodes(args.graph);
+
+  // Run-level deadline: a separate abort source so we can tell a deadline breach
+  // (→ terminal failure) apart from a shutdown abort (→ re-queue & resume). The
+  // step executor observes whichever fires via the combined signal.
+  let deadlineHit = false;
+  const deadlineController = new AbortController();
+  const deadlineTimer =
+    args.runDeadlineMs && args.runDeadlineMs > 0
+      ? setTimeout(() => {
+          deadlineHit = true;
+          deadlineController.abort();
+        }, args.runDeadlineMs)
+      : undefined;
+  deadlineTimer?.unref?.();
+  const abortSignal = AbortSignal.any([shutdownSignal, deadlineController.signal]);
 
   await args.events.append({
     runId: args.runId,
@@ -69,22 +157,71 @@ export async function runFlow(args: RunFlowArgs): Promise<RunFlowResult> {
 
   const stepOutputs: StepOutputs = {};
 
-  const result = await walkChain(args.graph.startNodeId, {
-    nodes,
-    stepOutputs,
-    triggerNodeId: args.triggerInput !== undefined ? args.graph.startNodeId : undefined,
-    triggerInput: args.triggerInput,
-    runId: args.runId,
-    orgId: args.orgId,
-    mode,
-    events: args.events,
-    resolver: args.resolver,
-    connectionLoader: args.connectionLoader,
-    kv: args.kv,
-    abortSignal,
-    sleep,
-    stepTimeoutMs: args.stepTimeoutMs,
-  });
+  // Resume: pre-seed outputs of nodes that already completed in a prior attempt,
+  // EXCEPT nodes inside loop bodies (whose persisted output is only the last
+  // iteration's and can't be safely replayed). `resumedNodeIds` is exactly the
+  // set walkChain will skip-execute and reuse.
+  const resumedNodeIds = new Set<string>();
+  if (args.priorOutputs) {
+    const loopInterior = collectLoopInteriorIds(args.graph);
+    for (const [nodeId, output] of Object.entries(args.priorOutputs)) {
+      if (loopInterior.has(nodeId)) continue;
+      const node = nodes.get(nodeId);
+      if (!node) continue; // graph changed between attempts — re-run
+      // A loop node may only be skipped on resume if its loop FULLY finished —
+      // its durable output is the completion summary ({ count, completed: true })
+      // that walkChain persists AFTER the last iteration. A loop interrupted
+      // mid-iteration persisted only its early unit output (no `completed`
+      // marker), so skipping it would silently drop the unfinished iterations.
+      // Re-enter the loop instead (its body nodes are excluded from replay
+      // above, so they re-run from the start; non-idempotent loop-body effects
+      // need a unit idempotency key — tracked separately).
+      if (node.loop) {
+        const done =
+          typeof output === 'object' &&
+          output !== null &&
+          (output as { completed?: unknown }).completed === true;
+        if (!done) continue;
+      }
+      // Honor a unit's `replayMode: 're-execute'` — it must observe live state,
+      // so never replay it even if it completed before. Resolution may throw
+      // (unit gone): leave `reExecute = true` so the node re-runs (and fails
+      // cleanly if it's genuinely missing) rather than replaying a stale output.
+      let reExecute = true;
+      try {
+        reExecute = args.resolver.resolve(node).replayMode === 're-execute';
+      } catch {
+        // unresolved unit — keep reExecute = true
+      }
+      if (reExecute) continue;
+      stepOutputs[nodeId] = output;
+      resumedNodeIds.add(nodeId);
+    }
+  }
+
+  let result: RunFlowResult;
+  try {
+    result = await walkChain(args.graph.startNodeId, {
+      nodes,
+      stepOutputs,
+      resumedNodeIds,
+      triggerNodeId: args.triggerInput !== undefined ? args.graph.startNodeId : undefined,
+      triggerInput: args.triggerInput,
+      runId: args.runId,
+      orgId: args.orgId,
+      mode,
+      events: args.events,
+      resolver: args.resolver,
+      connectionLoader: args.connectionLoader,
+      kv: args.kv,
+      abortSignal,
+      isDeadlineExceeded: () => deadlineHit,
+      sleep,
+      stepTimeoutMs: args.stepTimeoutMs,
+    });
+  } finally {
+    if (deadlineTimer) clearTimeout(deadlineTimer);
+  }
 
   // A non-succeeded terminal (failed or filtered) already emitted its own
   // run-level event inside walkChain — don't also mark the run completed.
@@ -104,6 +241,8 @@ export async function runFlow(args: RunFlowArgs): Promise<RunFlowResult> {
 interface WalkContext {
   nodes: Map<string, FlowNode>;
   stepOutputs: StepOutputs;
+  /** Nodes whose output was reused from a prior attempt — skip re-executing. */
+  resumedNodeIds: Set<string>;
   triggerNodeId?: string;
   triggerInput?: unknown;
   runId: string;
@@ -114,6 +253,8 @@ interface WalkContext {
   connectionLoader?: ConnectionLoader;
   kv?: KvStore;
   abortSignal: AbortSignal;
+  /** True once the run-level wall-clock deadline has fired (vs a shutdown abort). */
+  isDeadlineExceeded?: () => boolean;
   sleep: (ms: number) => Promise<void>;
   stepTimeoutMs?: number;
 }
@@ -225,6 +366,38 @@ async function walkChain(startId: string | undefined, ctx: WalkContext): Promise
           filteredNodeId: node.id,
         };
       }
+    }
+
+    // --- Resume: this node already completed in a prior attempt ---
+    // Reuse its persisted output instead of re-executing (prevents a
+    // non-idempotent side effect from firing twice across a job retry). We still
+    // walk its branches so any downstream node that did NOT complete last time
+    // runs now. A resumed loop node is NOT re-iterated — its summary output is
+    // the reused value — so we skip the loop body here.
+    if (ctx.resumedNodeIds.has(node.id)) {
+      await ctx.events.append({
+        runId: ctx.runId,
+        orgId: ctx.orgId,
+        nodeId: node.id,
+        attempt: 1,
+        type: 'step.completed',
+        payload: { output: ctx.stepOutputs[node.id], durationMs: 0, replayed: true },
+      });
+      if (node.branches) {
+        const matched = selectMatchingPaths(
+          node.branches.paths,
+          node.branches.executionType,
+          ctx.stepOutputs,
+        );
+        for (const path of matched) {
+          if (path.nodes.length > 0) {
+            const branchResult = await walkChain(path.nodes[0]!.id, ctx);
+            if (branchResult.status !== 'succeeded') return branchResult;
+          }
+        }
+      }
+      cursor = node.next;
+      continue;
     }
 
     // --- Execute the node itself ---
@@ -356,11 +529,49 @@ async function walkChain(startId: string | undefined, ctx: WalkContext): Promise
           type: 'step.retried',
           payload: { fromAttempt: attempt, toAttempt: attempt + 1, errorCode: outcome.errorCode },
         });
-        if (backoffMs > 0) await ctx.sleep(backoffMs);
+        await sleepUnlessAborted(backoffMs, ctx.abortSignal, ctx.sleep);
       }
     }
 
     if (!succeeded) {
+      // Abort (worker shutting down) is NOT a business failure: do not emit a
+      // terminal run.failed. Return `aborted` so the host re-queues the job;
+      // on the next attempt the resume path skips every step that already
+      // completed and picks up where this one left off. `onError: 'continue'`
+      // must not swallow it — shutdown stops the whole run.
+      if (lastErrorCode === 'engine.aborted') {
+        // Disambiguate the two abort sources. A run-level DEADLINE breach is a
+        // terminal failure (resuming would just blow the same deadline again),
+        // so record run.failed and stop. A SHUTDOWN abort is not a business
+        // failure: return `aborted` so the host re-queues to resume.
+        if (ctx.isDeadlineExceeded?.()) {
+          const msg = 'run exceeded its maximum execution time';
+          await ctx.events.append({
+            runId: ctx.runId,
+            orgId: ctx.orgId,
+            nodeId: null,
+            attempt: null,
+            type: 'run.failed',
+            payload: {
+              errorCode: 'engine.run_deadline_exceeded',
+              errorMessage: msg,
+              nodeId: node.id,
+            },
+          });
+          return {
+            status: 'failed',
+            failedNodeId: node.id,
+            errorCode: 'engine.run_deadline_exceeded',
+            errorMessage: msg,
+          };
+        }
+        return {
+          status: 'aborted',
+          failedNodeId: node.id,
+          errorCode: 'engine.aborted',
+          errorMessage: lastErrorMessage,
+        };
+      }
       // onError: 'continue' — don't halt the run. Record the failure as this
       // step's output (an error envelope) so a downstream router can branch on
       // success vs failure, then proceed to next/branches. The step.failed
@@ -400,6 +611,21 @@ async function walkChain(startId: string | undefined, ctx: WalkContext): Promise
     if (node.loop) {
       const loopResult = await runLoop(node, ctx);
       if (loopResult.status !== 'succeeded') return loopResult;
+      // Persist the loop's completion summary as this node's DURABLE output.
+      // runLoop set ctx.stepOutputs[node.id] = { count, completed: true } in
+      // memory; without writing it, the node's persisted RunStep.output stays
+      // the early unit output and a resume can't distinguish a finished loop
+      // from one interrupted mid-iteration. Emitting step.completed here upserts
+      // the summary so resume skips a finished loop and re-enters an unfinished
+      // one (see the `node.loop` resume guard above).
+      await ctx.events.append({
+        runId: ctx.runId,
+        orgId: ctx.orgId,
+        nodeId: node.id,
+        attempt,
+        type: 'step.completed',
+        payload: { output: ctx.stepOutputs[node.id], durationMs: 0, loopSummary: true },
+      });
     }
 
     // --- Handle branches (router) ---

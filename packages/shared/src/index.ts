@@ -33,3 +33,12 @@ export class NcbError extends Error {
     this.name = 'NcbError';
   }
 }
+
+export {
+  type EnvRequirement,
+  isProduction,
+  missingEnv,
+  assertRequiredEnv,
+  API_REQUIRED_ENV,
+  WORKER_REQUIRED_ENV,
+} from './env.js';

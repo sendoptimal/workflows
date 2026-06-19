@@ -1,0 +1,27 @@
+{
+  "id": "packages/shared",
+  "title": "@ncb/shared",
+  "description": "Cross-cutting types, errors, and Zod schemas used by more than one package but too small to deserve their own home.",
+  "source": "@site/docs/packages/shared.md",
+  "sourceDirName": "packages",
+  "slug": "/packages/shared",
+  "permalink": "/packages/shared",
+  "draft": false,
+  "unlisted": false,
+  "tags": [],
+  "version": "current",
+  "sidebarPosition": 8,
+  "frontMatter": {
+    "sidebar_position": 8,
+    "title": "@ncb/shared"
+  },
+  "sidebar": "mainSidebar",
+  "previous": {
+    "title": "@ncb/auth",
+    "permalink": "/packages/auth"
+  },
+  "next": {
+    "title": "@ncb/ui",
+    "permalink": "/packages/ui"
+  }
+}

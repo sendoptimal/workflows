@@ -159,10 +159,12 @@ describe('executor — step timeout / abort guard', () => {
       resolver: makeResolver(units),
       abortSignal: ctl.signal,
     });
-    expect(result.status).toBe('failed');
+    // An abort is a cancellation, not a business failure: the run returns
+    // `aborted` (the host re-queues it to resume), and emits no terminal
+    // run.failed. It is still NOT retried in-process — an aborted signal stays
+    // aborted, so retrying the node is pointless.
+    expect(result.status).toBe('aborted');
     expect(result.errorCode).toBe('engine.aborted');
-    // Invoked at most once; crucially NOT retried, even though the node allows
-    // 3 attempts — an aborted signal stays aborted, so retrying is pointless.
     expect(attempts).toBeLessThanOrEqual(1);
   });
 });

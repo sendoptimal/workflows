@@ -45,10 +45,10 @@ export async function startTriggersRole(
       log(`[worker:triggers] scheduler sync failed (continuing): ${String(err)}`);
     }
   }
-  const worker = mountTriggerWorker({ connection: opts.connection, store });
-  log(`[worker:triggers] trigger worker mounted on queue "${worker.name}"`);
+  const handle = mountTriggerWorker({ connection: opts.connection, store });
+  log(`[worker:triggers] trigger worker mounted on queue "${handle.worker.name}"`);
   return {
-    worker,
-    close: () => worker.close(),
+    worker: handle.worker,
+    close: () => handle.close(),
   };
 }

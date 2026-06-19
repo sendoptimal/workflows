@@ -20,6 +20,12 @@ model Connection {
   updatedAt  DateTime @updatedAt
   createdBy  String?  @db.Uuid
 
+  // Single-flight lease for OAuth token refresh. Set to a short future time by
+  // whichever path (refresher cron / on-demand loader) is about to refresh, so
+  // the other path skips instead of double-POSTing a rotating refresh token.
+  // Auto-expires, so a crashed holder never blocks refresh permanently.
+  refreshLeaseUntil DateTime?
+
   versions ConnectionVersion[]
 
   @@index([orgId, projectId, env])

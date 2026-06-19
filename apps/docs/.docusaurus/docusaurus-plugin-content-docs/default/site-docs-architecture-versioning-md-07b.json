@@ -1,0 +1,27 @@
+{
+  "id": "architecture/versioning",
+  "title": "Versioning",
+  "description": "Three independent version axes coexist:",
+  "source": "@site/docs/architecture/versioning.md",
+  "sourceDirName": "architecture",
+  "slug": "/architecture/versioning",
+  "permalink": "/architecture/versioning",
+  "draft": false,
+  "unlisted": false,
+  "tags": [],
+  "version": "current",
+  "sidebarPosition": 5,
+  "frontMatter": {
+    "sidebar_position": 5,
+    "title": "Versioning"
+  },
+  "sidebar": "mainSidebar",
+  "previous": {
+    "title": "Multi-tenancy",
+    "permalink": "/architecture/multi-tenancy"
+  },
+  "next": {
+    "title": "Security",
+    "permalink": "/architecture/security"
+  }
+}

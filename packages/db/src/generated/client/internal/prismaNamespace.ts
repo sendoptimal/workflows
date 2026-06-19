@@ -3127,6 +3127,7 @@ export const ConnectionScalarFieldEnum = {
   createdAt: 'createdAt',
   updatedAt: 'updatedAt',
   createdBy: 'createdBy',
+  refreshLeaseUntil: 'refreshLeaseUntil',
 } as const;
 
 export type ConnectionScalarFieldEnum =

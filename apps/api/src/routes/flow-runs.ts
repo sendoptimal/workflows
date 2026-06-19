@@ -59,6 +59,14 @@ export const flowRunRoutes: FastifyPluginAsync = (app) => {
         graph: parsed.data,
         triggerInput: body.triggerInput,
       });
+      // A no-op producer (REDIS_URL unset) mints a runId but drops the job. For
+      // a user-facing manual run that must surface as an error, not a 202 that
+      // promises a run which will never execute.
+      if (!enq.enqueued) {
+        return reply
+          .code(503)
+          .send({ error: 'Run queue unavailable', detail: 'Engine producer is not configured' });
+      }
       return reply.code(202).send({ runId: enq.runId, enqueued: enq.enqueued });
     },
   );

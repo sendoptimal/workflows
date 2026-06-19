@@ -8,11 +8,13 @@
  */
 import { mountRunWorker } from '@ncb/engine/bullmq';
 import type { Worker } from 'bullmq';
+import { getPrismaClient } from '@ncb/db';
 import { bootRegistry } from '../registry/index.js';
 import { registryResolver } from '../engine/index.js';
 import { createConnectionLoader, type ConnectionLoaderConfig } from '../lib/connection-loader.js';
 import { createRedisKv } from '../lib/redis-kv.js';
 import { createPrismaEventStore } from '../lib/prisma-event-store.js';
+import { resolveRunTiming } from '../lib/run-timing.js';
 import type { RedisConnection } from '../lib/redis-connection.js';
 
 export interface StartRunsRoleOptions {
@@ -63,11 +65,38 @@ export async function startRunsRole(opts: StartRunsRoleOptions): Promise<RunsRol
 
   const connectionLoader = createConnectionLoader({ oauthProviders });
   const kvHandle = createRedisKv(opts.connection);
+  // Aborted on shutdown so in-flight steps are cancelled promptly; the run
+  // returns `aborted`, the job is re-queued, and the next attempt resumes.
+  const shutdown = new AbortController();
+  // Hard per-run wall-clock ceiling. Default 15m: generous for real flows but
+  // well under the reaper's 30m stuck threshold, so a runaway run self-terminates
+  // (terminal `failed`, recorded, not retried) before the reaper backstop fires.
+  const runDeadlineMs = resolveRunTiming().runDeadlineMs;
   const worker = mountRunWorker({
     connection: opts.connection,
     resolver: registryResolver(registry),
     connectionLoader,
     createKv: kvHandle.createKv,
+    abortSignal: shutdown.signal,
+    runDeadlineMs: runDeadlineMs > 0 ? runDeadlineMs : undefined,
+    // Resume: on a retry, reuse the outputs of steps that already succeeded so a
+    // crash/abort mid-run doesn't re-fire already-completed side effects. Keyed
+    // by nodeId; the walker excludes loop-body nodes from replay.
+    loadPriorOutputs: async (runId) => {
+      const db = getPrismaClient();
+      // Order by attempt ASC so that when a node has multiple succeeded rows
+      // (e.g. a retried-then-succeeded step), the highest attempt wins
+      // deterministically — instead of relying on Postgres' unspecified return
+      // order, which could replay a stale output.
+      const steps = await db.runStep.findMany({
+        where: { runId, status: 'succeeded' },
+        select: { nodeId: true, output: true },
+        orderBy: { attempt: 'asc' },
+      });
+      const out: Record<string, unknown> = {};
+      for (const s of steps) out[s.nodeId] = s.output ?? null;
+      return out;
+    },
     // Every run persists to the DB event store, scoped to its tenant. A job
     // without a projectId cannot be persisted, so we refuse to run it rather
     // than silently execute against a throwaway in-memory store.
@@ -91,6 +120,9 @@ export async function startRunsRole(opts: StartRunsRoleOptions): Promise<RunsRol
   return {
     worker,
     close: async () => {
+      // Signal in-flight steps to stop FIRST so worker.close() can drain quickly
+      // instead of waiting out the per-step timeout; aborted runs re-queue.
+      shutdown.abort();
       await worker.close();
       await kvHandle.close();
     },
