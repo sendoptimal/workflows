@@ -7,13 +7,14 @@
 #   AWS_DEPLOY_ROLE_ARN  — the OIDC deploy role ARN
 #   DATABASE_URL         — Neon connection string for that environment
 #
-# prod deploys automatically on push to main; dev is manual (workflow_dispatch).
+# Pushes auto-deploy by branch: main → prod, develop → dev.
+# workflow_dispatch lets you target either environment manually.
 
 name: Deploy
 
 on:
   push:
-    branches: [main]
+    branches: [main, develop]
     paths:
       - 'apps/**'
       - 'packages/**'
@@ -63,13 +64,18 @@ jobs:
     needs: checks
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    environment: ${{ github.event.inputs.environment || 'prod' }}
+    # Branch → environment: main=prod, develop=dev; manual dispatch overrides.
+    # Selects the matching GitHub Environment so per-env secrets resolve.
+    environment: ${{ github.event.inputs.environment || (github.ref == 'refs/heads/main' && 'prod') || 'dev' }}
     steps:
       - uses: actions/checkout@v4
 
       - name: Resolve environment + tags
         run: |
-          ENV="${{ github.event.inputs.environment || 'prod' }}"
+          ENV="${{ github.event.inputs.environment }}"
+          if [ -z "$ENV" ]; then
+            if [ "${{ github.ref }}" = "refs/heads/main" ]; then ENV="prod"; else ENV="dev"; fi
+          fi
           echo "ENVIRONMENT=$ENV" >> "$GITHUB_ENV"
           echo "SHA_TAG=$ENV-$(git rev-parse --short HEAD)" >> "$GITHUB_ENV"
           echo "CHANNEL_TAG=$ENV" >> "$GITHUB_ENV"
