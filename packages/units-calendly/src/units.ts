@@ -328,6 +328,149 @@ export const createOneOffMeetingLink = defineUnit({
   },
 });
 
+// ─── Scheduling: list available times + book a slot ────────────────────────
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * List bookable time slots for an event type within a date range.
+ * Docs: https://developer.calendly.com/api-docs/6a1be82aef359-list-event-type-available-times
+ * (GET /event_type_available_times). Calendly requires both times to be in the
+ * future and the range to span at most 7 days, so we validate here to return a
+ * clear message instead of Calendly's raw 400. Each slot carries a `start_time`
+ * to feed straight into `create_event_invitee`.
+ */
+export const listEventTypeAvailableTimes = defineUnit({
+  key: 'list_event_type_available_times',
+  displayName: 'List Available Times',
+  description: 'List bookable time slots for an event type within a date range (max 7 days).',
+  category: 'data',
+  version: 1,
+  auth: { type: 'oauth2', required: true },
+  retry: { maxAttempts: 3, backoffMs: 250 },
+  inputs: z.object({
+    event_type: z.string().url().meta({
+      title: 'Event Type',
+      description: 'Event type URI (e.g. from List Event Types).',
+    }),
+    start_time: z.string().min(1).meta({
+      title: 'Start Time',
+      description:
+        'Start of the window (ISO 8601, e.g. 2026-07-01T00:00:00Z). Must be in the future.',
+    }),
+    end_time: z.string().min(1).meta({
+      title: 'End Time',
+      description:
+        'End of the window (ISO 8601). Must be after Start Time and within 7 days of it.',
+    }),
+  }),
+  outputs: z.unknown(),
+  run: async (ctx) => {
+    const start = Date.parse(ctx.inputs.start_time);
+    const end = Date.parse(ctx.inputs.end_time);
+    if (Number.isNaN(start) || Number.isNaN(end)) {
+      throw new Error('Start Time and End Time must be valid ISO 8601 timestamps.');
+    }
+    if (end <= start) throw new Error('End Time must be after Start Time.');
+    if (end - start > 7 * DAY_MS) {
+      throw new Error('Calendly allows a maximum 7-day range; narrow Start/End Time.');
+    }
+    const params = new URLSearchParams({
+      event_type: ctx.inputs.event_type,
+      start_time: ctx.inputs.start_time,
+      end_time: ctx.inputs.end_time,
+    });
+    return getJson(
+      ctx.fetch,
+      authHeaders(ctx),
+      `${BASE_URL}/event_type_available_times?${params.toString()}`,
+      'list event type available times',
+    );
+  },
+});
+
+/**
+ * Book a slot directly by creating an invitee (Calendly Scheduling API).
+ * Docs: https://developer.calendly.com/schedule-events-with-ai-agents
+ * (POST /invitees). This is the gated Scheduling API — the connected account
+ * must be on a paid plan with Scheduling API access, otherwise Calendly returns
+ * a 403 that `assertOk` surfaces. `location`, `event_guests`, and
+ * `questions_and_answers` are passed through as supplied so unverified field
+ * shapes surface as Calendly's own error rather than a schema mismatch.
+ */
+export const createEventInvitee = defineUnit({
+  key: 'create_event_invitee',
+  displayName: 'Book Meeting (Create Event Invitee)',
+  description:
+    'Book a slot directly by scheduling an invitee onto an event type (requires Calendly Scheduling API access on a paid plan).',
+  category: 'data',
+  version: 1,
+  auth: { type: 'oauth2', required: true },
+  inputs: z.object({
+    event_type: z.string().url().meta({
+      title: 'Event Type',
+      description: 'Event type URI to book against.',
+    }),
+    start_time: z.string().min(1).meta({
+      title: 'Start Time',
+      description:
+        "A slot's start_time from List Available Times (ISO 8601, UTC e.g. 2026-07-01T15:30:00Z).",
+    }),
+    name: z.string().min(1).meta({
+      title: 'Invitee Name',
+      description: 'Full name of the person being booked.',
+    }),
+    email: z.string().min(1).meta({
+      title: 'Invitee Email',
+      description: 'Email address of the invitee.',
+    }),
+    timezone: z.string().min(1).meta({
+      title: 'Invitee Time Zone',
+      description: 'IANA time zone for the invitee (e.g. America/New_York).',
+    }),
+    location: z.record(z.string(), z.unknown()).optional().meta({
+      title: 'Location',
+      description:
+        'Calendly location object — required only when the event type asks the invitee for it (e.g. { "kind": "ask_invitee", "location": "..." }).',
+    }),
+    event_guests: z.array(z.string()).optional().meta({
+      title: 'Guest Emails',
+      description: 'Additional guest email addresses to add to the event.',
+    }),
+    questions_and_answers: z.array(z.record(z.string(), z.unknown())).optional().meta({
+      title: 'Questions & Answers',
+      description:
+        'Answers to the event type custom questions, e.g. [{ "question": "...", "answer": "..." }].',
+    }),
+  }),
+  outputs: z.unknown(),
+  run: async (ctx) => {
+    const body: Record<string, unknown> = {
+      event_type: ctx.inputs.event_type,
+      start_time: ctx.inputs.start_time,
+      invitee: {
+        name: ctx.inputs.name,
+        email: ctx.inputs.email,
+        timezone: ctx.inputs.timezone,
+      },
+    };
+    if (ctx.inputs.location) body.location = ctx.inputs.location;
+    if (ctx.inputs.event_guests?.length) {
+      body.event_guests = ctx.inputs.event_guests.map((email) => ({ email }));
+    }
+    if (ctx.inputs.questions_and_answers?.length) {
+      body.questions_and_answers = ctx.inputs.questions_and_answers;
+    }
+    const res = await ctx.fetch(`${BASE_URL}/invitees`, {
+      method: 'POST',
+      headers: { ...authHeaders(ctx), 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    await assertOk(res, { provider: 'Calendly', action: 'book meeting (create event invitee)' });
+    return readBody(res);
+  },
+});
+
 /**
  * Find a user by exact URI, or search organization members by email.
  * There is no user-search endpoint, so email lookups page through
@@ -615,6 +758,8 @@ export const calendlyUnits = [
   cancelEvent,
   markInviteeNoShow,
   createOneOffMeetingLink,
+  listEventTypeAvailableTimes,
+  createEventInvitee,
   findUser,
   createContact,
   updateContact,
