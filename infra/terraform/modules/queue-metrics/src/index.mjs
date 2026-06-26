@@ -13,7 +13,7 @@ import { CloudWatchClient, PutMetricDataCommand } from '@aws-sdk/client-cloudwat
 
 const REST_URL = process.env.UPSTASH_REDIS_REST_URL;
 const REST_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN;
-const NAMESPACE = process.env.METRIC_NAMESPACE ?? 'Wishflow/Queues';
+const NAMESPACE = process.env.METRIC_NAMESPACE ?? 'Workflows/Queues';
 const PREFIX = process.env.BULLMQ_PREFIX ?? 'bull';
 const QUEUES = (process.env.QUEUES ?? 'ncb.runs,ncb.polls,ncb.triggers')
   .split(',')

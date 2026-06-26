@@ -4,7 +4,7 @@ variable "name" {
 }
 
 variable "name_prefix" {
-  description = "Env-scoped prefix, e.g. 'wishflow-prod'."
+  description = "Env-scoped prefix, e.g. 'workflows-prod'."
   type        = string
 }
 

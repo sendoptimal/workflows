@@ -10,8 +10,8 @@ const inter = Inter({
 });
 
 export const metadata = {
-  title: { default: 'WishupFlow', template: '%s · WishupFlow' },
-  description: 'WishupFlow workflow builder',
+  title: { default: 'Workflows', template: '%s · Workflows' },
+  description: 'Workflows workflow builder',
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

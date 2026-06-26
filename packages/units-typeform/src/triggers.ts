@@ -38,7 +38,7 @@ const formInput = z.object({
 
 /** Derive a stable, Typeform-safe webhook tag from the trigger's publicId. */
 function tagFor(publicId: string): string {
-  return `wishflow_${publicId.slice(0, 32)}`;
+  return `workflows_${publicId.slice(0, 32)}`;
 }
 
 function webhookUri(formId: string, tag: string): string {

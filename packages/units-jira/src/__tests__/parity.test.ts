@@ -10,7 +10,7 @@ describe('buildMultipart()', () => {
     );
     const text = new TextDecoder().decode(body);
     const boundary = contentType.split('boundary=')[1]!;
-    expect(contentType).toMatch(/^multipart\/form-data; boundary=----wishflowBoundary/);
+    expect(contentType).toMatch(/^multipart\/form-data; boundary=----workflowsBoundary/);
     expect(text).toContain(`--${boundary}\r\n`);
     expect(text).toContain('Content-Disposition: form-data; name="file"; filename="report.csv"');
     expect(text).toContain('a,b\n1,2');

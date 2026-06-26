@@ -69,13 +69,13 @@ describe('verify() — HTTP Basic auth against stored signingKey', () => {
 
   it('accepts the correct Basic password', () => {
     expect(
-      verify({ rawBody, headers: { authorization: basic('wishflow', signingKey) }, signingKey }),
+      verify({ rawBody, headers: { authorization: basic('workflows', signingKey) }, signingKey }),
     ).toBe(true);
   });
 
   it('rejects a wrong password', () => {
     expect(
-      verify({ rawBody, headers: { authorization: basic('wishflow', 'wrong') }, signingKey }),
+      verify({ rawBody, headers: { authorization: basic('workflows', 'wrong') }, signingKey }),
     ).toBe(false);
   });
 
@@ -87,7 +87,7 @@ describe('verify() — HTTP Basic auth against stored signingKey', () => {
     expect(
       verify({
         rawBody,
-        headers: { authorization: basic('wishflow', signingKey) },
+        headers: { authorization: basic('workflows', signingKey) },
         signingKey: null,
       }),
     ).toBe(false);

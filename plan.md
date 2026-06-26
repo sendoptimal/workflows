@@ -1,4 +1,4 @@
-# Plan: No-Code Workflow Builder (wishflow)
+# Plan: No-Code Workflow Builder (workflows)
 
 A self-hosted, multi-tenant **Zapier alternative — hybrid of Zapier's polished step-by-step UX and Activepieces' open SDK foundation**. Stack: pnpm + Turborepo monorepo, Next.js builder UI, NestJS API, BullMQ workers, Postgres (RLS) + Redis (ElastiCache) + S3, **Prisma** ORM, in-process `isolated-vm` sandbox for executing **units** (our name for pieces). Deploy target: AWS ECS Fargate. MVP ships first-party units only (HTTP, Webhook, Cron, Manual, Branch/Paths, Filter, Loop, Delay, Set/Transform, **Formatter**, LLM) plus a Unit SDK + CLI so new integrations _and_ small utility units (string formatters, date math, hashing, regex, etc.) can be added forever without touching the engine. Everything versioned (flows, units, connections, deployments).
 

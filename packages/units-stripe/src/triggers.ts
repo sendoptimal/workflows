@@ -61,7 +61,7 @@ async function syncWebhookEndpoint(
   const updating = Boolean(ctx.existing?.externalId);
   if (!updating) {
     form.append('url', ctx.callbackUrl);
-    form.append('description', `Wishflow shared endpoint (${ctx.publicId.slice(0, 8)})`);
+    form.append('description', `Workflows shared endpoint (${ctx.publicId.slice(0, 8)})`);
   }
   const url = updating
     ? `${STRIPE_API}/webhook_endpoints/${ctx.existing!.externalId}`

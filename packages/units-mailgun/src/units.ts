@@ -195,7 +195,7 @@ export const validateEmail = defineUnit({
 // name (`listId`); results are fetched later via Get Bulk Validation Results.
 
 /** Fixed boundary; safe because our payload is a CSV of email addresses. */
-const MULTIPART_BOUNDARY = '----wishflowMailgunBoundary7MA4YWxkTrZu0gW';
+const MULTIPART_BOUNDARY = '----workflowsMailgunBoundary7MA4YWxkTrZu0gW';
 
 export const validateEmailBulk = defineUnit({
   key: 'validate_email_bulk',

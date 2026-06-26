@@ -35,7 +35,7 @@ function makeRegister(event: string) {
           {
             event,
             target_url: ctx.callbackUrl,
-            name: `Wishflow ${event} (${ctx.publicId.slice(0, 8)})`,
+            name: `Workflows ${event} (${ctx.publicId.slice(0, 8)})`,
           },
         ],
       }),

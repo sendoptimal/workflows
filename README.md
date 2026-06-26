@@ -1,6 +1,6 @@
-# Wishflow — Workflow Builder
+# Workflows — Workflow Builder
 
-**Wishflow** is a self-hosted, multi-tenant no-code workflow builder — a tool for designing, running, and monitoring automated workflows without writing code. Every customer is an organisation in the same system, isolated from the others; no tenant is special-cased anywhere in the codebase.
+**Workflows** is a self-hosted, multi-tenant no-code workflow builder — a tool for designing, running, and monitoring automated workflows without writing code. Every customer is an organisation in the same system, isolated from the others; no tenant is special-cased anywhere in the codebase.
 
 ## What it does
 
@@ -119,7 +119,7 @@ A _connection_ is a tenant's stored credential for an external system (an API ke
 ## Repo layout
 
 ```
-wishflow/
+workflows/
 ├── apps/
 │   ├── web/                Next.js builder UI (calls the API; no DB/queue access)
 │   ├── api/                Fastify REST API — internal; owns DB, auth, connections

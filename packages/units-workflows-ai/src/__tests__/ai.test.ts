@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import pack from '../index.js';
-import { wishflowAiUnits } from '../units.js';
+import { workflowsAiUnits } from '../units.js';
 import { parseJsonLoose, stripThinking } from '../bedrock.js';
 import { classifySystem, dataBlock, extractSystem, generateSystem } from '../prompts.js';
 
-describe('AI by WishFlow pack', () => {
+describe('AI by Workflows pack', () => {
   it('is a no-auth, ai-category node with three actions', () => {
-    expect(pack.key).toBe('wishflow_ai');
-    const units = wishflowAiUnits;
+    expect(pack.key).toBe('workflows_ai');
+    const units = workflowsAiUnits;
     expect(units.map((u) => u.key)).toEqual(['ai_generate', 'ai_extract', 'ai_classify']);
     for (const u of units) {
       expect(u.category).toBe('ai');

@@ -1,6 +1,6 @@
 locals {
   worker_image      = "${local.shared.ecr_worker_repository_url}:${var.image_tag}"
-  metrics_namespace = "Wishflow/Queues-dev" # separate from prod so metrics don't collide
+  metrics_namespace = "Workflows/Queues-dev" # separate from prod so metrics don't collide
 
   common_env = {
     NODE_ENV         = "production"

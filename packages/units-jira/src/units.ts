@@ -31,7 +31,7 @@ export function buildMultipart(
   filename: string,
   bytes: Uint8Array,
 ): { body: Uint8Array; contentType: string } {
-  const boundary = `----wishflowBoundary${Date.now().toString(16)}`;
+  const boundary = `----workflowsBoundary${Date.now().toString(16)}`;
   const enc = new TextEncoder();
   const safeName = filename.replace(/["\r\n]/g, '');
   const head = enc.encode(

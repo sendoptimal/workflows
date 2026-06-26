@@ -6,7 +6,7 @@ terraform {
   }
 
   # backend "s3" {
-  #   bucket = "wishflow-tfstate"
+  #   bucket = "workflows-tfstate"
   #   key    = "shared/terraform.tfstate"
   #   region = "us-east-1"
   # }

@@ -23,7 +23,7 @@ interface PipedriveAuth {
 }
 
 /** Constant Basic-auth user paired with the random per-subscription password. */
-const PIPEDRIVE_USER = 'wishflow';
+const PIPEDRIVE_USER = 'workflows';
 
 const MANAGE_SCOPES = ['webhooks:full'] as const;
 
@@ -57,7 +57,7 @@ function makeRegister(eventObject: EventObject, eventAction: EventAction) {
     // 32-byte hex password — handed to Pipedrive and persisted as the signingKey.
     const password = randomBytes(32).toString('hex');
     const base = apiDomain(ctx);
-    const name = `wishflow-${eventObject}-${eventAction}-${ctx.publicId.slice(0, 8)}`;
+    const name = `workflows-${eventObject}-${eventAction}-${ctx.publicId.slice(0, 8)}`;
     const res = await ctx.fetch(`${base}/api/v1/webhooks`, {
       method: 'POST',
       headers: {

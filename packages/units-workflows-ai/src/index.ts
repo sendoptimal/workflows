@@ -1,12 +1,12 @@
 import { defineUnitPack } from '@ncb/sdk';
-import { wishflowAiUnits } from './units.js';
+import { workflowsAiUnits } from './units.js';
 
 const pack = defineUnitPack({
-  key: 'wishflow_ai',
-  displayName: 'AI by WishFlow',
+  key: 'workflows_ai',
+  displayName: 'AI by Workflows',
   version: '0.1.0',
   iconUrl: 'https://www.google.com/s2/favicons?domain=wishup.co&sz=64',
-  units: [...wishflowAiUnits],
+  units: [...workflowsAiUnits],
 });
 
 export default pack;

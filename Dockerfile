@@ -4,8 +4,8 @@
 # monorepo, so we install + build once in `build`, then split into two thin
 # runtime targets that differ only in their entrypoint.
 #
-#   docker build --target api    -t wishflow-api    .
-#   docker build --target worker -t wishflow-worker .
+#   docker build --target api    -t workflows-api    .
+#   docker build --target worker -t workflows-worker .
 #
 # Env (REDIS_URL, DATABASE_URL, NCB_KEK, …) is injected at runtime by ECS task
 # definitions / the dev instance — never baked into the image.

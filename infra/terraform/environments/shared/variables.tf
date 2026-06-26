@@ -5,7 +5,7 @@ variable "aws_region" {
 
 variable "project" {
   type    = string
-  default = "wishflow"
+  default = "workflows"
 }
 
 variable "vpc_cidr" {
@@ -30,7 +30,7 @@ variable "dev_api_domain" {
 variable "github_repo" {
   description = "owner/repo allowed to assume the deploy role."
   type        = string
-  default     = "NagaSai6/wishflow"
+  default     = "NagaSai6/workflows"
 }
 
 variable "create_github_oidc_provider" {

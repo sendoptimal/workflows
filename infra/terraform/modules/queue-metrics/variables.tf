@@ -1,5 +1,5 @@
 variable "name_prefix" {
-  description = "Env-scoped prefix, e.g. 'wishflow-prod'."
+  description = "Env-scoped prefix, e.g. 'workflows-prod'."
   type        = string
 }
 
@@ -17,7 +17,7 @@ variable "upstash_rest_token" {
 variable "namespace" {
   description = "CloudWatch metric namespace. Must match what the ECS queue scaling policies read."
   type        = string
-  default     = "Wishflow/Queues"
+  default     = "Workflows/Queues"
 }
 
 variable "queues" {

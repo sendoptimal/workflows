@@ -41,7 +41,7 @@ function makeRegister(flodeskEvent: string) {
       method: 'POST',
       headers: { Authorization: authHeader(ctx.connection), 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        name: `Wishflow ${flodeskEvent} (${ctx.publicId.slice(0, 8)})`,
+        name: `Workflows ${flodeskEvent} (${ctx.publicId.slice(0, 8)})`,
         post_url: ctx.callbackUrl,
         events: [flodeskEvent],
       }),

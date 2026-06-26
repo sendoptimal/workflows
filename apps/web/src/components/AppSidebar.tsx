@@ -28,7 +28,7 @@ function Logo() {
       <span className="grid size-7 place-items-center rounded-lg bg-brand-gradient text-white shadow-brand">
         <span className="text-xs font-bold">WF</span>
       </span>
-      WishFlow
+      Workflows
     </Link>
   );
 }

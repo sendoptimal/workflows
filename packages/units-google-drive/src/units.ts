@@ -33,7 +33,7 @@ const SHORTCUT_MIME = 'application/vnd.google-apps.shortcut';
 const ICON = 'https://ssl.gstatic.com/images/branding/product/1x/drive_2020q4_48dp.png';
 
 /** Fixed multipart boundary — safe because our parts carry their own lengths. */
-const MULTIPART_BOUNDARY = '----wishflowGoogleDriveBoundary7MA4YWxkTrZu';
+const MULTIPART_BOUNDARY = '----workflowsGoogleDriveBoundary7MA4YWxkTrZu';
 
 /**
  * Build a multipart/related body for a Drive media upload: a JSON metadata part

@@ -5,7 +5,7 @@ variable "aws_region" {
 
 variable "project" {
   type    = string
-  default = "wishflow"
+  default = "workflows"
 }
 
 variable "vpc_cidr" {

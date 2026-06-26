@@ -1,8 +1,8 @@
 {
-  "name": "wishflow",
+  "name": "workflows",
   "version": "0.0.0",
   "private": true,
-  "description": "Wishflow — multi-tenant no-code workflow builder",
+  "description": "Workflows — multi-tenant no-code workflow builder",
   "packageManager": "pnpm@10.18.2",
   "engines": {
     "node": ">=22.13"

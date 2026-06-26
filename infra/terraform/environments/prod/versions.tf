@@ -9,10 +9,10 @@ terraform {
   # Remote state. Create the bucket + lock table once, then uncomment and
   # `terraform init -migrate-state`.
   # backend "s3" {
-  #   bucket         = "wishflow-tfstate"
+  #   bucket         = "workflows-tfstate"
   #   key            = "prod/terraform.tfstate"
   #   region         = "us-east-1"
-  #   dynamodb_table = "wishflow-tfstate-lock"
+  #   dynamodb_table = "workflows-tfstate-lock"
   #   encrypt        = true
   # }
 }

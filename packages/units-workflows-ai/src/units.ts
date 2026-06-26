@@ -1,10 +1,10 @@
 /**
- * AI by WishFlow — one first-party AI node, three actions:
+ * AI by Workflows — one first-party AI node, three actions:
  *   - Generate : free-text out (draft replies, rewrite, summarize)
  *   - Extract  : structured fields out (lead, task, fields) — each becomes a variable
  *   - Classify : pick a category (route/branch)
  *
- * No `auth` — this is a managed node powered by WishFlow's Bedrock (see bedrock.ts);
+ * No `auth` — this is a managed node powered by Workflows's Bedrock (see bedrock.ts);
  * usage is metered via ctx.recordUsage. Content fields accept {{ }} variables from
  * previous steps (the engine interpolates them before run()).
  */
@@ -37,7 +37,7 @@ async function converseJson(ctx: Ctx, opts: ConverseInput): Promise<Record<strin
       return asObject(parseJsonLoose(repaired));
     } catch {
       throw new Error(
-        'AI by WishFlow: the model did not return valid JSON. Try fewer fields or smaller input.',
+        'AI by Workflows: the model did not return valid JSON. Try fewer fields or smaller input.',
       );
     }
   }
@@ -196,4 +196,4 @@ export const classify = defineUnit({
   },
 });
 
-export const wishflowAiUnits = [generate, extract, classify] as const;
+export const workflowsAiUnits = [generate, extract, classify] as const;

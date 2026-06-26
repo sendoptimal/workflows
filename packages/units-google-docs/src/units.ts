@@ -444,7 +444,7 @@ export const docsUpdateProperties = defineUnit({
 });
 
 /** Fixed boundary; safe because the payload is user document text. */
-const MULTIPART_BOUNDARY = '----wishflowGoogleDocsBoundary7MA4YWxkTrZu0gW';
+const MULTIPART_BOUNDARY = '----workflowsGoogleDocsBoundary7MA4YWxkTrZu0gW';
 
 export const docsUploadDocument = defineUnit({
   key: 'docs_upload_document',

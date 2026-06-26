@@ -1,4 +1,4 @@
-# Wishflow infrastructure (Terraform)
+# Workflows infrastructure (Terraform)
 
 AWS hosts the **API (Lambda + API Gateway)** and the **workers (ECS Fargate Spot)**.
 Frontend is on Vercel; Redis is **Upstash**; Postgres is **Neon** (both referenced —
@@ -46,7 +46,7 @@ environments/
 | `worker-runs` | `runs` | 1→`worker_runs_max`                                          | **ncb.runs backlog/task** |
 
 Dev gets the same load-based worker scaling as prod, via a dev-scoped metric
-namespace (`Wishflow/Queues-dev`) so dev/prod metrics never collide.
+namespace (`Workflows/Queues-dev`) so dev/prod metrics never collide.
 
 ## First deploy (order matters)
 

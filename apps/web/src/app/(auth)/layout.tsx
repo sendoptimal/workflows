@@ -11,7 +11,7 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
         <div className="grid size-9 place-items-center rounded-xl bg-brand-gradient text-white shadow-brand">
           <span className="text-sm font-bold tracking-tight">Wf</span>
         </div>
-        <span className="text-lg font-semibold tracking-tight">WishupFlow</span>
+        <span className="text-lg font-semibold tracking-tight">Workflows</span>
       </div>
       {children}
 

@@ -4,7 +4,7 @@ aws_region = "us-east-1"
 image_tag  = "latest" # CI overrides with the git SHA
 
 # Vercel frontend origin (for OAuth popup redirects).
-web_origin = "https://app.wishflow.com"
+web_origin = "https://app.workflows.com"
 
 # ---- Upstash Redis ----
 redis_url          = "rediss://default:<password>@<endpoint>.upstash.io:6379"

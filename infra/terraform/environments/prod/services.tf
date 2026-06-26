@@ -1,5 +1,5 @@
 locals {
-  metrics_namespace = "Wishflow/Queues"
+  metrics_namespace = "Workflows/Queues"
 
   api_image    = "${local.shared.ecr_api_repository_url}:${var.image_tag}"
   worker_image = "${local.shared.ecr_worker_repository_url}:${var.image_tag}"

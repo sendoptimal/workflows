@@ -76,7 +76,7 @@ function buildAuth(): BetterAuthInstance {
       sendResetPassword: async ({ user, url }) => {
         await mailer.send({
           to: user.email,
-          subject: 'Reset your WishupFlow password',
+          subject: 'Reset your Workflows password',
           template: 'reset-password',
           data: { name: user.name ?? '', url },
         });
@@ -88,7 +88,7 @@ function buildAuth(): BetterAuthInstance {
       sendVerificationEmail: async ({ user, url }) => {
         await mailer.send({
           to: user.email,
-          subject: 'Verify your WishupFlow email',
+          subject: 'Verify your Workflows email',
           template: 'verify-email',
           data: { name: user.name ?? '', url },
         });
@@ -101,7 +101,7 @@ function buildAuth(): BetterAuthInstance {
           const url = `${appUrl()}/accept-invitation?id=${data.id}`;
           await mailer.send({
             to: data.email,
-            subject: `You're invited to ${data.organization.name} on WishupFlow`,
+            subject: `You're invited to ${data.organization.name} on Workflows`,
             template: 'org-invite',
             data: {
               organizationName: data.organization.name,

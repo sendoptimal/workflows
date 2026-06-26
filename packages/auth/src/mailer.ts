@@ -77,7 +77,7 @@ function smtpMailer(): Mailer {
   const secure = process.env.SMTP_SECURE === 'true';
   const user = process.env.SMTP_USER ?? '';
   const pass = process.env.SMTP_PASSWORD ?? '';
-  const from = process.env.SMTP_FROM ?? 'WishupFlow <noreply@wishupflow.local>';
+  const from = process.env.SMTP_FROM ?? 'Workflows <noreply@workflows.local>';
 
   const transporter: Transporter = nodemailer.createTransport({
     host,

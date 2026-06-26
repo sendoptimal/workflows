@@ -15,20 +15,20 @@ function getVerify() {
 
 describe('Pipedrive webhook verify() (HTTP Basic auth)', () => {
   // register() persists the random password as the signingKey; the Basic user is
-  // the constant `wishflow`.
+  // the constant `workflows`.
   const signingKey = 'secretpass';
   const verify = getVerify();
   const rawBody = new TextEncoder().encode('{}');
 
   it('accepts the matching Basic credentials', () => {
     expect(
-      verify({ rawBody, headers: { authorization: basic('wishflow', 'secretpass') }, signingKey }),
+      verify({ rawBody, headers: { authorization: basic('workflows', 'secretpass') }, signingKey }),
     ).toBe(true);
   });
 
   it('rejects a wrong password', () => {
     expect(
-      verify({ rawBody, headers: { authorization: basic('wishflow', 'nope') }, signingKey }),
+      verify({ rawBody, headers: { authorization: basic('workflows', 'nope') }, signingKey }),
     ).toBe(false);
   });
 
@@ -44,7 +44,7 @@ describe('Pipedrive webhook verify() (HTTP Basic auth)', () => {
     expect(
       verify({
         rawBody,
-        headers: { authorization: basic('wishflow', 'secretpass') },
+        headers: { authorization: basic('workflows', 'secretpass') },
         signingKey: null,
       }),
     ).toBe(false);
